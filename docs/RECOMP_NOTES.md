@@ -876,3 +876,17 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   frame 37,200) takes commands: Right opens Kahu's ring (Burn Hit, Medina, Give up...), Cross picks; Cross alone
   picks Summon ("No Divine Beasts"). Right + Cross every 250 frames plays it to frame 43,900 with no port fault.
 - A text box seen empty for one frame (42,400) is the box closing after Cross, not missing text.
+- (2026-11-30) That "hunter battle" is the lesson's practice loop, not a story battle: after each fight the lady asks
+  again (Fight with a Water / Wind / Earth Beast, Can you explain again?, Stop fighting), and Cross picks the first.
+  State s35000_practice_menu has the menu open; Downs at 35060/35090/35120/35150 and Cross at 35210 pick "Stop
+  fighting" (a Down at 35000, while the menu fades in, is lost). "You fought hard. This ends your battle practice
+  session.", then her talk about the BeastHunter mask, reputation and the Arena's advancement tests, done by about
+  frame 40,000; state s40600_after_practice (her last line still open: Cross closes it). Played to frame 60,000 on
+  BozoEngine master daaf180 with no fault, 60 game frames/s in the hidden window.
+- Leaving the Arena room is not found yet: holding any direction for 240 frames, the top right doorway (the green
+  beast stands in it), Cross on the big yin-yang platform and Cross on the small disc by the beast do nothing.
+  Triangle opens the field menu (Items, Formation, Status, Options; Go Temple greyed). --scene 50 lands in the Jade
+  Throne Room, not the hub menu. Next: read the player's position and the warp check (the disc test near line 584)
+  from RAM to script it by numbers, rather than by guessed pad timings.
+- The field menu shows Lv., Wt. and Reputation with no numbers: not yet known whether the save has none or the port
+  leaves a font slot undrawn ("text in font slot 3: not drawn yet" in the log).
