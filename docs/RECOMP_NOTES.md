@@ -1048,5 +1048,25 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   shine? Still insufficient?", "Let's hurry up and battle him again."), back to the Jade Throne Room (scene 54),
   chapter still 6 (s248900_after_boss). The king: "Go into the Forest again. You remember how to go through the gate,
   right?"; the left disc by Left 40 + Down 12 and Cross does not take Levant yet.
+- The Throne Room's interaction objects (all type 2, +0x50 the script's target): the king 0x34 at (0, 5.55) and
+  (0, 3.39), the centre disc 0x90 at (0, 0), the right disc 0x8F at (3.69, 1.23) (the Kaya Gate's lines), the left
+  disc 0x8E at (-3.69, 1.23) with tag 0xFF34 (not 0xFFFF: off, which is why Cross there does nothing).
+- `--scene 0` from there enters Wind Bound 1 (stage 0) again although stages 0-14 are marked cleared (0x878A1C + 8 =
+  0x7FFF); `--forest-stage 16` enters level 2, whose levels (16 to 29) the loop takes again with no event scene and
+  nothing at stage 29. The forests' event scenes are the K ones (736 K001 .. 746 K104; 740 K005 the stage 15 boss).
+- `--scene 741` (K007): Ronga-Ronga again ("Well, well, you have come back again... the Orb does not shine for me at
+  all... Shall we fight again?"), a battle. The win cheat now writes every second from two seconds in (once was too
+  early: one table of four built). It zeroes the 12, but Levant can do nothing in this duel (Cross: Summon, "No
+  Divine Beasts."; Triangle: "Items" ("No items.") and "Give up"; the other buttons nothing), and the enemies at 0
+  HP do not act, so nothing ends the turn (the stage 15 win came from an enemy acting after the write). "Give up"
+  (Triangle, Down, Cross) ends it: "Ouch, ouch. I was almost there...", then the same closing talk as the win. The
+  field menu shows Levant's two beasts in formation at Lv. 5, full (s249690 tr.state); why none comes into these
+  duels (and what Summon needs) is not known.
+- Giving up (Triangle, Down, Cross; repeated every 400 frames, as a single try can land on a message) plays the same
+  end as the win: "Ouch, ouch. I was almost there...", then Kahu to Levant ("You did it, Gil. Great!": this save's
+  player is named Gil), Ronga-Ronga's "The Orb does not shine? Still insufficient?... Let's hurry up and battle him
+  again.", back to the Jade Throne Room (scene 54) and the king's "Go into the Forest again." (s266690_after_k007).
+  Chapter still 6. `--scene 742` (K009) loads Wind Bound 1 with no event. So far the loop is: forest, Ronga-Ronga,
+  Throne Room; what makes "the Orb shine" (and moves the chapter on) is not found.
 - The field menu shows Lv., Wt. and Reputation with no numbers: not yet known whether the save has none or the port
   leaves a font slot undrawn ("text in font slot 3: not drawn yet" in the log).

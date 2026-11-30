@@ -438,7 +438,7 @@ namespace jc2
         g_pokes.push_back({address & 0x1FFFFFFu, value, frame});
     }
 
-    // --win-battles (F2 > Story "Win battles"): once a battle has run two seconds, the enemies' HP goes to 0. A battle's
+    // --win-battles (F2 > Story "Win battles"): from two seconds into a battle, each second, the enemies' HP goes to 0. A battle's
     // units are records 0x9B0 bytes apart (+0x3E0 the HP's maximum, +0x3E4 the HP, +0x4E8 a beast's name, +0x68C 0 on
     // the enemies' side, 3 on Levant's), and the battle keeps four copies of the table in its heap (0x1C72080,
     // 0x1C8B1C0, 0x1C9CF70, 0x1CA9810 in the Wind Forest's stage 15 fight): the units are found by their shape in
@@ -448,7 +448,6 @@ namespace jc2
     namespace
     {
         uint64_t g_battleSince = 0;
-        bool g_battleWon = false;
         // A unit record: both stat blocks sensible (+0x350/+0x354 and +0x3E0/+0x3E4: a maximum of at least 20 and
         // the value within it), the side 0 (enemies) or 3 (Levant's).
         bool unitShape(const uint8_t *ram, uint32_t a)
@@ -465,12 +464,13 @@ namespace jc2
             if (!s || ram[s] != kModeBattle)
             {
                 g_battleSince = 0;
-                g_battleWon = false;
                 return;
             }
             if (!g_battleSince)
                 g_battleSince = frame;
-            if (g_battleWon || frame < g_battleSince + 120)
+            // Every second from two seconds in (a battle builds its tables' copies as it goes, after its opening
+            // talk; a copy left alone brings the HP back).
+            if (frame < g_battleSince + 120 || (frame - g_battleSince) % 60 != 0)
                 return;
             // Each table starts with Levant's side (3) and goes on 0x9B0 at a time; its side-0 units are the enemies.
             int killed = 0, tables = 0;
@@ -491,8 +491,8 @@ namespace jc2
                     }
                 }
             }
-            g_battleWon = true;
-            say("Battle: " + std::to_string(killed) + " enemy HP set to 0 in " + std::to_string(tables) + " tables");
+            if (killed)
+                say("Battle: " + std::to_string(killed) + " enemy HP set to 0 in " + std::to_string(tables) + " tables");
         }
     }
 
