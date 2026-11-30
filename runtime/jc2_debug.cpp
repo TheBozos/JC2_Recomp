@@ -421,11 +421,102 @@ namespace jc2
     }
 
     // At each game frame's end (the EE thread, the game waiting for its frame).
+    // --poke ADDR,VALUE,FRAME: a 32-bit write at a frame's end (a test tool: a battle unit's HP, a flag word).
+    namespace
+    {
+        struct Poke
+        {
+            uint32_t address, value;
+            uint64_t frame;
+        };
+        std::mutex g_pokeLock;
+        std::vector<Poke> g_pokes;
+    }
+    void requestPoke(uint32_t address, uint32_t value, uint64_t frame)
+    {
+        std::lock_guard<std::mutex> lock(g_pokeLock);
+        g_pokes.push_back({address & 0x1FFFFFFu, value, frame});
+    }
+
+    // --win-battles (F2 > Story "Win battles"): once a battle has run two seconds, the enemies' HP goes to 0. A battle's
+    // units are records 0x9B0 bytes apart (+0x3E0 the HP's maximum, +0x3E4 the HP, +0x4E8 a beast's name, +0x68C 0 on
+    // the enemies' side, 3 on Levant's), and the battle keeps four copies of the table in its heap (0x1C72080,
+    // 0x1C8B1C0, 0x1C9CF70, 0x1CA9810 in the Wind Forest's stage 15 fight): the units are found by their shape in
+    // 0x1C60000-0x1CC0000 and every copy is written, else the next copy brings the HP back.
+    std::atomic<bool> g_winBattles{false};
+    void requestWinBattles(bool on) { g_winBattles = on; }
+    namespace
+    {
+        uint64_t g_battleSince = 0;
+        bool g_battleWon = false;
+        // A unit record: both stat blocks sensible (+0x350/+0x354 and +0x3E0/+0x3E4: a maximum of at least 20 and
+        // the value within it), the side 0 (enemies) or 3 (Levant's).
+        bool unitShape(const uint8_t *ram, uint32_t a)
+        {
+            const int32_t max = int32_t(r32(ram, a + 0x3E0)), hp = int32_t(r32(ram, a + 0x3E4));
+            const int32_t max2 = int32_t(r32(ram, a + 0x350)), v2 = int32_t(r32(ram, a + 0x354));
+            const uint32_t side = r32(ram, a + 0x68C);
+            return max >= 20 && max < 100000 && hp >= 0 && hp <= max && max2 >= 20 && max2 < 100000 && v2 >= 0 &&
+                   v2 <= max2 && (side == 0 || side == 3);
+        }
+        void winBattle(uint8_t *ram, uint64_t frame)
+        {
+            const uint32_t s = modeBytes(ram);
+            if (!s || ram[s] != kModeBattle)
+            {
+                g_battleSince = 0;
+                g_battleWon = false;
+                return;
+            }
+            if (!g_battleSince)
+                g_battleSince = frame;
+            if (g_battleWon || frame < g_battleSince + 120)
+                return;
+            // Each table starts with Levant's side (3) and goes on 0x9B0 at a time; its side-0 units are the enemies.
+            int killed = 0, tables = 0;
+            for (uint32_t a = 0x1C60000u + 0x9B0u; a + 0x9B0u * 12 < 0x1CC0000u; a += 0x10u)
+            {
+                if (!unitShape(ram, a) || r32(ram, a + 0x68C) != 3)
+                    continue;
+                if (unitShape(ram, a - 0x9B0u) && r32(ram, a - 0x9B0u + 0x68C) == 3)
+                    continue; // not the table's first
+                ++tables;
+                for (uint32_t k = 0; k < 12 && unitShape(ram, a + k * 0x9B0u); ++k)
+                {
+                    const uint32_t u = a + k * 0x9B0u;
+                    if (r32(ram, u + 0x68C) == 0 && r32(ram, u + 0x3E4) != 0)
+                    {
+                        w32(ram, u + 0x3E4, 0);
+                        ++killed;
+                    }
+                }
+            }
+            g_battleWon = true;
+            say("Battle: " + std::to_string(killed) + " enemy HP set to 0 in " + std::to_string(tables) + " tables");
+        }
+    }
+
     void debugFrame(uint8_t *ram, uint64_t frame)
     {
         g_ram = ram;
         g_frame = frame;
         applyStory(ram);
+        if (g_winBattles)
+            winBattle(ram, frame);
+        std::lock_guard<std::mutex> lock(g_pokeLock);
+        for (auto it = g_pokes.begin(); it != g_pokes.end();)
+            if (frame >= it->frame)
+            {
+                if (it->address + 4 <= 0x2000000u)
+                {
+                    std::memcpy(ram + it->address, &it->value, 4);
+                    std::printf("[jc2:debug] frame %llu: poke %#x = %#x\n", (unsigned long long)frame, it->address,
+                                it->value);
+                }
+                it = g_pokes.erase(it);
+            }
+            else
+                ++it;
     }
 
     // An event scene's step (0x1E7B90(scene)), each frame while it runs: scene +6 is its state (1 the script runs, 3
@@ -647,6 +738,10 @@ namespace jc2
             bool open = g_openExits;
             if (ImGui::Checkbox("Forest exits open (cheat)", &open))
                 requestStory(StoryEdit::OpenExits, 0, open);
+            ImGui::SameLine();
+            bool win = g_winBattles;
+            if (ImGui::Checkbox("Win battles (cheat)", &win))
+                g_winBattles = win;
             ImGui::SameLine();
             if (ImGui::Button("Warp to the level's exit"))
                 requestStory(StoryEdit::WarpExit, 0, true);

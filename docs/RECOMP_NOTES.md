@@ -1027,5 +1027,26 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   Beasts."), the boss hits for 338 and from about frame 240,700 a purple box stays empty and the battle waits.
   JC2_TRACE_TEXT=1 (runtime/jc2_2d.cpp) prints each string drawn: none for that box, so its text (likely a defeat
   message) comes another way. The battle units' records (names, HP) are copied around 0x1C74000-0x1CAD000.
+- The battle-win cheat is not done: RAM dumps every 200 frames through the stage 15 fight show Levant's HP word at
+  0x1C8B514 going 78 -> -260 (the 338 hit) and an enemy's 309 -> 287 at 0x1C8BF54, but that area is reused memory
+  (the words around change wholesale), not a fixed unit table; the "Experience earned!!" string is reached through
+  the message table at 0x5D9854. Not found yet: the battle units' table and the victory check.
+- Skipped the boss instead: from stage 14 (lv8 l10w), `--forest-stage 16 --scene 0` enters stage 16 (sub-area 4;
+  s233630_wind_stage16); the level loop then took stages 16 to 29 (sub-areas 4, 18, 1, 19, 32, 15, 14, 3, 28, 22,
+  23, 29, 34, 40) with no fault, chapter still 6. Stage 29 is "Wind Sport 7", a cliff top with no field objects (no
+  portal: the loop stops; s258290_wind_stage29). The forests' levels alone do not move the chapter.
+- `--win-battles` (F2 > Story "Win battles"): two seconds into a battle (mode 3) the enemies' HP is set to 0. The
+  battle's units are records 0x9B0 bytes apart: +0x350/+0x354 and +0x3E0/+0x3E4 two stat blocks (maximum, value;
+  +0x3E4 the HP the damage takes), +0x4E8 a beast's name, +0x68C the side (3 Levant's, 0 the enemies'). The battle
+  keeps four copies of the table in its heap (stage 15: 0x1C72080, 0x1C8B1C0, 0x1C9CF70, 0x1CA9810); one copy alone
+  written changes nothing (the others bring it back). The cheat finds each table by its first record (side 3, both
+  blocks sensible, the one before not a side-3 record) and walks it 0x9B0 at a time, zeroing the side-0 units' HP:
+  "12 enemy HP set to 0 in 4 tables" (a looser shape test matched 285 places, Medina's MP among them).
+  `--poke ADDR,VALUE,FRAME` writes a word at a frame (the test tool used to find this).
+- With it the stage 15 boss is won (s243000_wind_boss_won): an Attack for 104, "Oh, no... I lost...", then the
+  hunter's scene ("You did it, Gil. Great!", "Now I can continue my tail research and Orb research... The Orb does not
+  shine? Still insufficient?", "Let's hurry up and battle him again."), back to the Jade Throne Room (scene 54),
+  chapter still 6 (s248900_after_boss). The king: "Go into the Forest again. You remember how to go through the gate,
+  right?"; the left disc by Left 40 + Down 12 and Cross does not take Levant yet.
 - The field menu shows Lv., Wt. and Reputation with no numbers: not yet known whether the save has none or the port
   leaves a font slot undrawn ("text in font slot 3: not drawn yet" in the log).

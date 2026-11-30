@@ -48,7 +48,9 @@ namespace jc2
     void installIpu(bozo::port::Registry &);
     void requestBattle(int opponent, uint64_t atFrame, bool group);
     void debugFrame(uint8_t *ram, uint64_t frame);
-    void requestStory(int kind, int value, bool set); // 0 chapter, 1 story flag, 2 scene played, 3 forest stage, 4 sub-area, 5 exits open, 6 warp, 7 warp to the exit
+    void requestStory(int kind, int value, bool set);
+    void requestPoke(uint32_t address, uint32_t value, uint64_t frame);
+    void requestWinBattles(bool on); // 0 chapter, 1 story flag, 2 scene played, 3 forest stage, 4 sub-area, 5 exits open, 6 warp, 7 warp to the exit
     // Save states: JC2's part (jc2_port.cpp, jc2_audio.cpp, jc2_meshes.cpp, jc2_2d.cpp).
     void portState(bozo::state::Archive &, Runtime &);
     void audioState(bozo::state::Archive &);
@@ -134,6 +136,17 @@ static int run(int argc, char **argv)
             story.push_back({2, std::stoi(argv[++i]), a == "--scene-done"});
         else if (a == "--open-exits")
             story.push_back({5, 0, true});
+        else if (a == "--poke" && i + 1 < argc)
+        {
+            // ADDR,VALUE,FRAME (hex or decimal)
+            const std::string v = argv[++i];
+            const size_t c1 = v.find(','), c2 = v.find(',', c1 + 1);
+            jc2::requestPoke(uint32_t(std::stoul(v.substr(0, c1), nullptr, 0)),
+                             uint32_t(std::stoll(v.substr(c1 + 1, c2 - c1 - 1), nullptr, 0)),
+                             std::stoull(v.substr(c2 + 1)));
+        }
+        else if (a == "--win-battles")
+            jc2::requestWinBattles(true);
         else if (a == "--warp-exit")
             story.push_back({7, 0, true});
         else if (a == "--warp" && i + 1 < argc)
@@ -175,7 +188,7 @@ static int run(int argc, char **argv)
                                  "                    [--load-state FILE [--load-state-at FRAME]] [--save-state FILE --save-state-at FRAME]\n"
                                  "                    [--scene N [--scene-at FRAME]] [--battle N | --battle-group N [--battle-at FRAME]]\n"
                                  "                    story: [--chapter N] [--story-flag N] [--clear-story-flag N] [--scene-done N]\n"
-                                 "                           [--scene-not-done N] [--forest-stage N] [--subarea N] [--open-exits] [--warp X,Z] [--warp-exit]\n"
+                                 "                           [--scene-not-done N] [--forest-stage N] [--subarea N] [--open-exits] [--warp X,Z] [--warp-exit] [--poke ADDR,VALUE,FRAME] [--win-battles]\n"
                                  "                    window: [--hidden (silent too)] [--mute] [--capture-dir DIR --capture-frame N ...] [--quit-after N]\n");
             return a == "--help" ? 0 : 2;
         }
