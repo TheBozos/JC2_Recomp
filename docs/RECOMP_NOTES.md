@@ -1103,5 +1103,26 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   you've conquered all of...", 74 "The enemy you fight from now on is yourself.", 76 "Huh...? Where am I?", 77
   "Levant... Why...?" (later chapters' events); 61, 69, 71, 73 are not field scenes (kind 5). Which Arena script
   holds the advancement tests is not found.
+- **The hub menu's travel** (0x423220): the destination's index (s0) gives the next scene from a table at 0x5A90F0,
+  six halfwords per chapter (0x8788DC): columns 0 Room of Life, 1 Throne Room, 2 Kikinak & Co., 3 Arena, 5 Lounge
+  (4 unused); the same room as now (0x8788D6) does nothing. Chapter 5: 46 A011, 52 A018, 49 A014, 51 A016, 48 A013;
+  6-7: 46, 54 A021, 63 A032, 51 A016, 48; chapters 8 and 9: all -1 (no travel: the Wormhole Forest's chapter, which
+  is why Cross on a destination only closed the menu); 10: 37 6002, 59 A027, 63, 62 A031, 60 A029; 11-14 the Throne
+  Room 64-66 A033x, 74 A044, the Lounge 68, 70, 72, 75; 15-16 76 A049, 77 A050; 17-23 the B scenes.
+- A forest's next scene (0x1E5360): the exit's list (the exit handler's argument) indexed by the new stage, or the
+  scene given (an exit with +0x54 = 100 gives scene 0xA2). On the Training Forest the list goes on through its levels
+  (sub-areas 0, 1, 2, 0...), so the test's end (back to the Temple, chapter 10) comes from elsewhere: likely the
+  princessvine used with the keyspore (state 1) or the main area's type 0x16 object, not tried at chapter 8 with the
+  exits left to the game (the cheat's masks are saved in the states made with it).
 - The field menu shows Lv., Wt. and Reputation with no numbers: not yet known whether the save has none or the port
   leaves a font slot undrawn ("text in font slot 3: not drawn yet" in the log).
+- **Chapter 10** (`--chapter 10` from s323610_arena_ch8_ok, the hub menu's Throne Room): scene 59's event plays to
+  its end: Kalma inside Kahu, the four Forest Orbs (Fire, Wind, Water, Earth) that open the Door of Spacetime, the
+  Dark Lute; the King gives a License and opens the Kumari Gate, and the fairy joins ("Call me Nico."). Levant walks
+  in the Throne Room after it (s335610_ch10).
+- The Arena at chapter 10 (`--scene 62`, s336610_arena10): Cross on the arrival disc (object 0, type 0x17) opens the
+  hub menu, whose first entry leaves. The type 2 objects: the lady at (-1.47, 2.53) and (-0.99, 1.27) (Battle,
+  Advancement Test, BeastHunter War, Save BeastAmulet), (1.30, 2.30) the Free Combat board (Levels 2-7: Garon,
+  Figle, Riko, Eka, Kilkil, Nito; 50 to 1200). `--warp` a step below and Cross. The Level 1 test (Reputation 10,
+  three instructors in a row) is won by Cross alone (Burn Hit, Burn Shot; the win cheat matched nothing in it):
+  "You get a new BeastAmulet!" (s351610_test1). Level 2 needs Reputation 45 (Levant has 10).
