@@ -1068,5 +1068,40 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   again.", back to the Jade Throne Room (scene 54) and the king's "Go into the Forest again." (s266690_after_k007).
   Chapter still 6. `--scene 742` (K009) loads Wind Bound 1 with no event. So far the loop is: forest, Ronga-Ronga,
   Throne Room; what makes "the Orb shine" (and moves the chapter on) is not found.
+
+## Back on the story's path (2026-11-30)
+
+- The Wind Forest at chapter 6 was a detour (the teleport past the Arena). The real next event is scene 52 (A018,
+  the Throne Room), found by trying 51-56 with `--chapter 7`: "Levant, I passed my BeastAmulet training!" "Good job.
+  Now, as the final test, try an actual fight... escape from the Wormhole Forest... An instructor disguised as a
+  Kalma is waiting in some nest-hole in the Forest. Battle that instructor and get the keyspore from that nest-hole.
+  Get through the exit princessvine and you pass this test." (s275690_a018). Scenes 53, 55, 56 are the Training
+  Forest's levels (area 9); 51 is the Arena with the hub menu.
+- The left disc (object 3, script target 0x8E) stays tagged 0xFF34 (off) after A018; `--poke` of its tag to 0x1FFFF
+  and Cross on it take Levant into "Training Forest 1" (scene 9, area 9), and the game sets the chapter to 6
+  (s284690_wormhole).
+- The nest-hole is stage 2's side room (the door at (6.2, 10.94); `--warp 6.2,10.94` enters it): object 7 (script
+  target 0x6F) is the instructor. His scene ("How rude, Sonny! ... I'm your teacher.", a quiz "What is the object of
+  the BeastHunters?" -> "To purify Kalma!", a BeastHunter Tips entry, the Kalma mimicking BeastHunters) ends with
+  "Let's get on with the contest." In that battle Levant's beast fights (Medina summoned, Burn Hit) and the
+  instructor gives up: "Ouch, ach, ach. You do pretty good, Sonny." The chapter goes to 8 (s306160_nest_done), then
+  "Your Reputation as a BeastHunter went up 10. You can take advancement tests! Take them at the Arena."
+- Leaving: `--warp -0.01,-10.5` to the room's way out, a step off the door (state 6 holds the warp), then the level
+  loop; with the exits forced open the Training Forest's levels go on round (sub-areas 0, 1, 2). "Go Temple" is
+  greyed there.
+- `--scene 51` from the forest (close the field menu first: a teleport waits while it is open) reaches the Arena at
+  chapter 8 (s321610_arena_ch8), but after its first frame the room is not drawn (black, the lady and Levant only),
+  no text comes from Cross, and the hub menu's "Throne Room" does not leave.
+- Fixed (runtime/jc2_debug.cpp, the teleport): the black room came from teleporting out of a forest into the town,
+  which the game never does. Its own way back (0x230B70) also sets the halfword 0x89B08C to 0xC when the scene it
+  returns to is in the town (2 for a forest); it is 0xFFFF otherwise and taken at the scene change. The teleport now
+  sets it when it leaves a forest scene for a town one: the Arena draws (33 parts a frame, as before; the black one
+  drew 7, the two characters) (s323610_arena_ch8_ok). From the Throne Room the same teleport drew fine all along.
+- In that Arena (A016) the lady does not answer at chapter 8 (no "!" near her, Cross from four spots: nothing).
+  Town scenes 57-77 at chapter 8: 57, 60, 62-66, 68, 70, 72, 75 the rooms with the hub menu; 58 "Let's settle
+  this.... Collect the Orbs...", 59 "There's another Kahu inside of you, Kahu?", 67 "To be frank, I'm surprised
+  you've conquered all of...", 74 "The enemy you fight from now on is yourself.", 76 "Huh...? Where am I?", 77
+  "Levant... Why...?" (later chapters' events); 61, 69, 71, 73 are not field scenes (kind 5). Which Arena script
+  holds the advancement tests is not found.
 - The field menu shows Lv., Wt. and Reputation with no numbers: not yet known whether the save has none or the port
   leaves a font slot undrawn ("text in font slot 3: not drawn yet" in the log).

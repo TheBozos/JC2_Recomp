@@ -560,6 +560,13 @@ namespace jc2
                     say("Story: area " + std::to_string(area) + " has no sub-area " + std::to_string(g_subArea));
                 g_subArea = -1;
             }
+            // From a forest to the town: the game's own way back (0x230B70) also sets the halfword 0x89B08C to 0xC
+            // (2 for a forest); without it the town room is drawn for one frame and then not at all.
+            if (sceneArea(ram, r16(ram, kSceneCurrent)) < 10 && sceneArea(ram, target) == 10)
+            {
+                const int16_t toTown = 0xC;
+                std::memcpy(ram + 0x0089B08Cu, &toTown, 2);
+            }
             const int16_t next = int16_t(target), leaving = 3;
             std::memcpy(ram + kSceneNext, &next, 2);
             std::memcpy(ram + scene + 6, &leaving, 2);
