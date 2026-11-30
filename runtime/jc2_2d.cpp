@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 #include <memory>
 #include <tuple>
@@ -402,6 +403,15 @@ namespace jc2
                 if (!c)
                     break;
                 str += c;
+            }
+            // JC2_TRACE_TEXT=1: each string drawn, once until another is (what a box shows, or would).
+            static const bool traceText = std::getenv("JC2_TRACE_TEXT") != nullptr;
+            if (traceText)
+            {
+                static std::set<std::string> seen;
+                if (seen.insert(str).second)
+                    std::printf("[jc2:text] slot %u at (%d, %d): \"%s\"\n", slot, int32_t(r32(ram, text + 0x44)),
+                                int32_t(r32(ram, text + 0x48)), str.c_str());
             }
             auto isCode = [](uint8_t c) { return c >= 0xB1 && c <= 0xB9; };
             uint32_t visible = 0;

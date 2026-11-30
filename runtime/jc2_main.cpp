@@ -48,7 +48,7 @@ namespace jc2
     void installIpu(bozo::port::Registry &);
     void requestBattle(int opponent, uint64_t atFrame, bool group);
     void debugFrame(uint8_t *ram, uint64_t frame);
-    void requestStory(int kind, int value, bool set); // 0 chapter, 1 story flag, 2 scene played, 3 forest stage, 4 sub-area
+    void requestStory(int kind, int value, bool set); // 0 chapter, 1 story flag, 2 scene played, 3 forest stage, 4 sub-area, 5 exits open, 6 warp, 7 warp to the exit
     // Save states: JC2's part (jc2_port.cpp, jc2_audio.cpp, jc2_meshes.cpp, jc2_2d.cpp).
     void portState(bozo::state::Archive &, Runtime &);
     void audioState(bozo::state::Archive &);
@@ -132,6 +132,17 @@ static int run(int argc, char **argv)
             story.push_back({1, std::stoi(argv[++i]), a == "--story-flag"});
         else if ((a == "--scene-done" || a == "--scene-not-done") && i + 1 < argc)
             story.push_back({2, std::stoi(argv[++i]), a == "--scene-done"});
+        else if (a == "--open-exits")
+            story.push_back({5, 0, true});
+        else if (a == "--warp-exit")
+            story.push_back({7, 0, true});
+        else if (a == "--warp" && i + 1 < argc)
+        {
+            const std::string xz = argv[++i];
+            const size_t comma = xz.find(',');
+            const int x = int(std::stof(xz.substr(0, comma)) * 16.0f), z = int(std::stof(xz.substr(comma + 1)) * 16.0f);
+            story.push_back({6, (x << 16) | (z & 0xFFFF), true});
+        }
         else if (a == "--forest-stage" && i + 1 < argc)
             story.push_back({3, std::stoi(argv[++i]), 1});
         else if (a == "--subarea" && i + 1 < argc)
@@ -164,7 +175,7 @@ static int run(int argc, char **argv)
                                  "                    [--load-state FILE [--load-state-at FRAME]] [--save-state FILE --save-state-at FRAME]\n"
                                  "                    [--scene N [--scene-at FRAME]] [--battle N | --battle-group N [--battle-at FRAME]]\n"
                                  "                    story: [--chapter N] [--story-flag N] [--clear-story-flag N] [--scene-done N]\n"
-                                 "                           [--scene-not-done N] [--forest-stage N] [--subarea N]\n"
+                                 "                           [--scene-not-done N] [--forest-stage N] [--subarea N] [--open-exits] [--warp X,Z] [--warp-exit]\n"
                                  "                    window: [--hidden (silent too)] [--mute] [--capture-dir DIR --capture-frame N ...] [--quit-after N]\n");
             return a == "--help" ? 0 : 2;
         }

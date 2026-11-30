@@ -940,5 +940,92 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   a battle at 58,100 (state s58000_wind2_battle) won with Burn Hit, damage "35", "Exp 16", "Exp 40", "Lv UP!", "HP+3",
   "STR+1" all drawn. Black frames at 58,500 and 58,900 and a dark one at 60,500 are fades (battle to experience, to the
   field, a screen change). Once each: skinned meshes of resources 1869 and 1886 "not in the pack".
+- Each forest has 36 stages (0x5CA340 + 4 area: the stage -> sub-area words); in the Wind Forest stages 15 and 29 give
+  sub-area 40. `--forest-stage 15` enters "Wind Patina 4", cliffs under the sky (state s55900_wind_stage15): played
+  to frame 66,000 walking, no fault, no warning, no battle and no story event met.
+
+## The forest's map: objects, doors, the stage exit (2026-11-30)
+
+- **Field objects**: `*(*0x6C4888 + 0x24)`, 0x370 bytes each (0x1D76B0(i, out) copies object i's position, +0x110).
+  +0 the screen tag (0xFFFF the stage's main area, 0xFF00 + n the side room n; object 0 is the player's, tag 1),
+  +0x10 flags (last byte 1 = active), +0x14 the type in its top byte, +0x50 a parameter. Wind Bound 1 has 30: on the
+  main area four doors (type 6, each with a type 0x12 beside it; +0x50 the side room it leads to: object 2 (21.85,
+  10.26) room 0, 4 (11.7, 13.59) room 1, 6 (9.98, 23.88) room 2, 8 (20.12, 20.57) room 3), the stage exit (object 10,
+  type 9, (26.76, 26.68), a blue portal), a type 0x16 at (0.27, 3.94); each side room a type 9 at (-0.02, -8.78) (the
+  way back), a type 0x18 or 0x16 at (0.27, 3.94), and others (type 5 at (-0.8, -1.23) in rooms 0-2, type 3, and in
+  room 3 a type 1 at (0, 0), inactive).
+- **Levant's position**: his matrix at 0x6D6580 (translation 0x6D65B0) in every scene seen; each screen has its own
+  coordinates. The camera turns the pad (main area: Up about (+0.06, +0.06) a frame, Left (-0.06, 0); in room 3 Up is
+  -z).
+- **The field's state**: the scene's event record at scene + 0x280 (the Wind Forest's scene object 0x1E2CDB0), copied
+  each step to 0x89B010.. by 0x1E5100 (0x89B014 the state): 0x19 walking (0x1E51B0 resets to it), 3 in a battle, 6 a
+  door, 9 on the stage exit, 1 at an object to use. The field step 0x1E4220 (from the scene step 0x1E7B90) switches on
+  it. State 9 runs 0x1E4A20: the stage moves on (0x1E5360: pending stage 0x878614 = stage + 1; area 8 has its own
+  order) only if bit `stage` of the area's exit mask is set (0x1E5640: word 0x89AF18 + 4 area); taking it sets the
+  same bit in the game block's cleared mask (0x1E56F0: 0x878A1C + 4 area). The exit mask is set by 0x1E5690, called
+  by state 1 (0x1E4FB0: Cross at an active object, which it also activates, 0x1D7800) and by the event executor's
+  command (0x1EB5D0); cleared at New game (0x1E58E0).
+- Walked there by headless steering (build/scratch/goto.py: probe two directions, then short holds toward waypoints):
+  from s55000_wind_explore along the main area's right side to the portal (27.06, 26.53): state 9, nothing happens,
+  the exit mask 0 (state s56435_wind_exit). Through door 8 to room 3 (s58531_wind_room3) and to (0, 0)
+  (s59188_wind_room3_centre, crystals and a sparkle): Cross does nothing, the object stays inactive, the mask 0. Not
+  found yet: what makes the type 1 object active (or which event opens the exit) in this stage.
+- The game's own help: "The keyspores from the ogrevine can be taken to open the buds of the princessvine to get to
+  the next Forest level" (0x68AD20); "You swallowed the Keyspore." (0x695A90). Field states: 4 and 5 (0x1E4CB0) take a
+  pickup on Cross (0x189CC0 room, then 0x1D7490 switches the object off: the only code that clears the active byte;
+  none sets it, so objects come active or not from the stage's data), 0x15 (0x1E4D50) uses an object (0x1DFB00),
+  0x14 (0x1E4E40), 0x16 (0x1E4EE0), 1 (0x1E4FB0, the exit's opener). The type 5 objects are pickups: +0x54 holds a
+  value (room 0's 0x5D, room 1's 4, room 2's 0x37; the portal's +0x54 is 0x64).
+- Played it: through door 2 into room 0 (s61819_wind_room0); a battle started on the way in, won with Right + Cross
+  (s67820..s74000_wind_room0), then at room 0's pickup (-0.8, -1.23) state 4 and Cross took it (object 20 switched
+  off; s75454_wind_got_item), back out and to the portal: state 9, the exit mask still 0 (goto13). The main area's
+  type 0x16 at (0.27, 3.94) shows nothing to use. Still open: where the keyspore comes from (rooms 1 and 2's pickups
+  not tried) and what then makes the bud (room 3's type 1, inactive) usable.
+- Room 1 (door 4; (3.12, 3.12) is its far corner, where the first explorer stuck): its pickup at (-0.8, -1.23) taken
+  the same way (state 4, Cross; object 24 off), the exit mask still 0 (states s_wind_room1, s_wind_room1_item,
+  s_wind_out_room1). Room 2 (door 6 at (9.98, 23.88)) not reached: west of it Levant moves only along x (5.3 to 7.1,
+  z fixed at 24.1) and +x is blocked at 6.94 (s_wind_near_door6). Steering by the pad without the walls (goto.py:
+  greedy, eight directions, sidesteps when blocked) does not find a way round; a route needs the stage's collision
+  data or a reference of where the paths go.
+- **Collision (walkable floor)**: 0x19A200(point) asks the map: s0 = `*(*(*0x520C2C) + 0x24)`; s0 + 0x14 the cells
+  (magic "\0GDE", +4 count, +0x10 + 4i an offset from the list to cell i: +8 x, +0xC z of its centre), s0 + 0x1C the
+  shapes (same header, offsets to blocks). The cells within 3.2 of the point (0x404CCCCD) are tested by 0x199A60, a
+  crossing-number point-in-polygon over the block: +0 count, polygons from +0x10 (+0 vertices, +4 attribute, +0x10
+  the box x0, z0, x1, z1, +0x20 the vertices, 16 bytes, x at +0, z at +8). Wind Bound 1's main area: 25 cells, 230
+  triangles, all attribute 2: a ring of narrow paths with branches to the doors and the exit (Levant walks along their
+  edges, so a planner keeps the points within 0.2 of an edge too). build/scratch/polys.py draws them,
+  build/scratch/plan.py plans a route (0.2 grid, discs kept off the other doors), goto.py follows it.
+- With the plan: from room 1's door to door 6 along the left side and the top-left strip, then Right 20 frames into
+  door 6 (s_wind_by_door6, s_wind_room2); room 2's pickup taken (object 28 off). All three pickups taken, a battle
+  won: the exit mask stays 0 and the bud (room 3's object 14) stays inactive. The pickups change nothing in the
+  game block but 0x878B8B (0 -> 0x10) and the pending side room 0x8788DA. Type 3 objects are the Kalma (state 3:
+  talking starts a battle; room 0's object 17, main area's object 1 at (13.44, 28.04) not met yet). Still unknown:
+  where the keyspore comes from (an ogrevine: none identified among the objects) and what makes the bud usable.
+- The pickups are items, not keyspores: the list at 0x8848C8 (a name and its id) went from "Alcoch" (0x5D, room 0)
+  to "Flawed Stone" (0x37) with room 2's. The main area's type 3 at (13.44, 28.04) is beside a large pod plant
+  (glowing yellow-green cells); Cross there and facing it start nothing (state stays 0x19). Almar's Guides
+  (almarsguides.com, Jade Cocoon 2 full playthrough): "To progress from one level to the next you'll have to defeat
+  a boss" (beat Level 1's boss to unlock Level 2); keyspores in Ogrevines are named there only for the post-game
+  Lilith's Lair. StrategyWiki and GameFAQs refuse automated reads (HTTP 403). So the exit likely waits on the level's
+  boss (room 3's inactive type 1 object, or an event that the story or a Lounge job sets up).
+
+## Cheats to advance (2026-11-30, the owner's call: "do cheats / tools to advance")
+
+- `--open-exits` (F2 > Story "Forest exits open"): every frame the forests' exit masks 0x89AF18 + 4 area are set,
+  so a level's portal takes Levant on through the game's own path (0x1E4A20 -> 0x1E5360; the stage is marked
+  cleared, "Continue game?", the level map with its BOSS island, "Go ahead", the next level loads).
+- `--warp X,Z`, `--warp-exit` (F2 > Story "Warp to the level's exit"): once Levant walks (state 0x19), every
+  16-byte-aligned copy of his position's x and z gets the new ones. His live position is the game block's 0x878B20
+  (his matrix is at 0x6D6580 + 0x30 on some levels only, another slot on others; actor 0's +0x110 is stale on
+  some levels). Warping onto the portal puts the field in state 9 and, with the exits open, Cross through the menus
+  takes the next level.
+- build/scratch/levels.py (not in the repo) chains it: from Wind Bound 3 (s_wind_* states) the Wind Forest went
+  stage 3 to 15 in about 20,000 frames, one level a round (sub-areas 2, 8, 10, 12, 9, 24, 27, 30, 21, 26, 31, 33,
+  40), no fault. State s233940_wind_stage15_cheat is the arrival on stage 15.
+- Stage 15 (sub-area 40, Wind Patina 4) starts a battle at once: "Ronga-Ronga is looking around.", a hunter with
+  three beetles ("Ad Slahnit", "Maldiard"); Levant has no Divine Beast with him (Cross picks Summon: "No Divine
+  Beasts."), the boss hits for 338 and from about frame 240,700 a purple box stays empty and the battle waits.
+  JC2_TRACE_TEXT=1 (runtime/jc2_2d.cpp) prints each string drawn: none for that box, so its text (likely a defeat
+  message) comes another way. The battle units' records (names, HP) are copied around 0x1C74000-0x1CAD000.
 - The field menu shows Lv., Wt. and Reputation with no numbers: not yet known whether the save has none or the port
   leaves a font slot undrawn ("text in font slot 3: not drawn yet" in the log).

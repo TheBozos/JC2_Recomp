@@ -65,6 +65,16 @@ namespace jc2
         constexpr uint32_t kSceneAreas = 0x005A92A0u; // 28 bytes: +0 a scene, +0x16 its area (0x1EAD60); -1 ends
         constexpr uint32_t kStageSubAreas = 0x005CA340u; // per area a table of 36 words: stage -> sub-area (0x205110)
         constexpr int kStageCount = 36;
+        // The forests' exit masks (0x1E5640: bit `stage` of word 0x89AF18 + 4 area lets the stage's exit portal take
+        // Levant on; set by the level's opener, 0x1E5690, cleared at New game). --open-exits keeps them all set.
+        constexpr uint32_t kExitMasks = 0x0089AF18u;
+        std::atomic<bool> g_openExits{false};
+        // Levant's position: the game block's (0x878B20, kept current while he walks); the game keeps copies (his
+        // matrix, at 0x6D6580 + 0x30 or another slot, the scene's, the camera's), so a warp rewrites every aligned
+        // copy of its x and z. (Actor 0's +0x110 is not his on every level.) The field objects (0x370 bytes, `*(*0x6C4888 + 0x24)`: +0 tag, 0xFFFF the main area;
+        // +0x14 the type in its top byte, 9 the level's exit; +0x110 the position).
+        constexpr uint32_t kPlayerPos = 0x00878B20u;
+        constexpr uint32_t kFieldObjects = 0x006C4888u;
 
         const uint8_t *g_ram = nullptr;
         std::atomic<int> g_battle{-1}; // the opponent to fight from the next frame wait
@@ -78,7 +88,7 @@ namespace jc2
         // Story edits asked for (options, F2 > Story), made by the game's thread at a frame's end once a scene runs.
         struct StoryEdit
         {
-            enum Kind { Chapter, Flag, SceneDone, Stage, SubArea } kind;
+            enum Kind { Chapter, Flag, SceneDone, Stage, SubArea, OpenExits, Warp, WarpExit } kind;
             int value;
             bool set;
         };
@@ -274,6 +284,55 @@ namespace jc2
                 g_message(message);
         }
 
+        float rf(const uint8_t *ram, uint32_t a)
+        {
+            float v;
+            std::memcpy(&v, ram + a, 4);
+            return v;
+        }
+
+        // Moves Levant to (x, z) on the floor he is on: every 16-byte-aligned copy of his position's x and z in RAM
+        // gets the new ones.
+        void warpTo(uint8_t *ram, float x, float z)
+        {
+            float cur[4];
+            std::memcpy(cur, ram + kPlayerPos, 16);
+            if (cur[3] != 1.0f)
+                return;
+            int copies = 0;
+            // Matched by x and z (the copies differ in height: the floor's, the shadow's, the camera's target).
+            for (uint32_t a = 0x100000u; a + 16 <= 0x2000000u; a += 16)
+                if (std::memcmp(ram + a, &cur[0], 4) == 0 && std::memcmp(ram + a + 8, &cur[2], 4) == 0)
+                {
+                    std::memcpy(ram + a, &x, 4);
+                    std::memcpy(ram + a + 8, &z, 4);
+                    ++copies;
+                }
+            char text[96];
+            std::snprintf(text, sizeof text, "Warp: (%.2f, %.2f) -> (%.2f, %.2f), %d copies", cur[0], cur[2], x, z, copies);
+            say(text);
+        }
+
+        // The level's exit portal (a type 9 object of the main area), false if none.
+        bool exitPortal(const uint8_t *ram, float &x, float &z)
+        {
+            const uint32_t list = r32(ram, kFieldObjects);
+            const uint32_t base = list >= 0x100000u && list < 0x2000000u ? r32(ram, list + 0x24) : 0;
+            if (base < 0x100000u || base >= 0x2000000u)
+                return false;
+            for (uint32_t i = 0; i < 64; ++i)
+            {
+                const uint32_t o = base + 0x370u * i;
+                if ((r32(ram, o) & 0xFFFFu) == 0xFFFFu && r32(ram, o + 0x14) >> 24 == 9u)
+                {
+                    x = rf(ram, o + 0x110);
+                    z = rf(ram, o + 0x118);
+                    return true;
+                }
+            }
+            return false;
+        }
+
         void setStage(uint8_t *ram, int value)
         {
             w16(ram, kForestStage, int16_t(value));
@@ -291,7 +350,16 @@ namespace jc2
                 std::lock_guard<std::mutex> lock(g_storyLock);
                 edits.swap(g_story);
             }
+            // A warp waits until Levant walks (the field's state 0x19 at 0x89B014, his matrix set).
+            const bool walking = r32(ram, 0x0089B014u) == 0x19u && rf(ram, kPlayerPos + 12) == 1.0f;
+            std::vector<StoryEdit> later;
             for (const StoryEdit &e : edits)
+            {
+                if ((e.kind == StoryEdit::Warp || e.kind == StoryEdit::WarpExit) && !walking)
+                {
+                    later.push_back(e);
+                    continue;
+                }
                 switch (e.kind)
                 {
                 case StoryEdit::Chapter:
@@ -316,6 +384,22 @@ namespace jc2
                     setStage(ram, e.value);
                     say("Story: forest stage " + std::to_string(e.value) + " (taken as a forest is entered)");
                     break;
+                case StoryEdit::Warp:
+                    warpTo(ram, float(e.value >> 16) / 16.0f, float(int16_t(e.value & 0xFFFF)) / 16.0f);
+                    break;
+                case StoryEdit::WarpExit:
+                {
+                    float x = 0, z = 0;
+                    if (exitPortal(ram, x, z))
+                        warpTo(ram, x, z);
+                    else
+                        say("Warp: no exit portal here");
+                    break;
+                }
+                case StoryEdit::OpenExits:
+                    g_openExits = e.set;
+                    say(std::string("Story: forest exits ") + (e.set ? "kept open" : "left to the game"));
+                    break;
                 case StoryEdit::SubArea:
                     g_subArea = e.value;
                     // Not going anywhere: enter the forest the game is in again, to take it.
@@ -323,6 +407,16 @@ namespace jc2
                         requestScene(r16(ram, kSceneCurrent), 0);
                     break;
                 }
+            }
+            if (!later.empty())
+            {
+                std::lock_guard<std::mutex> lock(g_storyLock);
+                g_story.insert(g_story.begin(), later.begin(), later.end());
+            }
+            // The cheat: every forest level's exit portal open (the game still marks the stage cleared as it is taken).
+            if (g_openExits)
+                for (uint32_t area = 0; area < 10; ++area)
+                    w32(ram, kExitMasks + 4u * area, 0xFFFFFFFFu);
         }
     }
 
@@ -550,6 +644,12 @@ namespace jc2
             ImGui::SameLine();
             if (ImGui::Button("Enter forest at sub-area"))
                 requestStory(StoryEdit::SubArea, subArea, true);
+            bool open = g_openExits;
+            if (ImGui::Checkbox("Forest exits open (cheat)", &open))
+                requestStory(StoryEdit::OpenExits, 0, open);
+            ImGui::SameLine();
+            if (ImGui::Button("Warp to the level's exit"))
+                requestStory(StoryEdit::WarpExit, 0, true);
             if (current >= 0 && current < kSceneCount)
             {
                 bool done = flag(g_ram, kSceneDone, current);
