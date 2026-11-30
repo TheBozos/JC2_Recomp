@@ -24,7 +24,8 @@ SOFTWARE.
 
 This licence covers JC2_Recomp's own files. It does not cover:
 
-- Git submodules, which have their own licences.
+- BozoEngine/ (the recompiler and runtime, a separate MIT project, fetched from its releases): see
+  BozoEngine/LICENSE.
 - Anything from Jade Cocoon 2, such as screenshots. No game data or code is in this repository;
   players build the port from their own disc.
 - Third-party components with their own licences.

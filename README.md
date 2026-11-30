@@ -101,10 +101,10 @@ disc files (game/) ──► tools/jc2_bozo_prepare.py (code spans, entry points
 ## Build and run
 
 ```bash
-git clone --recurse-submodules https://github.com/TheBozos/JC2_Recomp.git
+git clone https://github.com/TheBozos/JC2_Recomp.git
 cd JC2_Recomp
 scripts/extract_iso.sh "/path/to/Jade Cocoon 2 (USA).iso"   # disc files -> game/
-cmake -S . -B build/bozo_game -G Ninja -DJC2_WINDOW=ON
+cmake -S . -B build/bozo_game -G Ninja -DJC2_WINDOW=ON   # fetches the pinned BozoEngine release
 cmake --build build/bozo_game -j 4
 build/bozo_game/jc2                                          # the game window
 build/bozo_game/jc2-headless --frames 600                    # no window (checks, scripted runs)
@@ -113,6 +113,11 @@ build/bozo_game/jc2-headless --frames 600                    # no window (checks
 `--help` lists the options: save states (`--load-state`, `--save-state`), teleport (`--scene N`), the story (`--chapter`,
 `--story-flag`, `--scene-done`, `--forest-stage`, `--subarea`), the battle launcher
 (`--battle N`), hidden-window captures (`--hidden`, silent too) and `--mute`.
+
+The engine is a BozoEngine release, pinned by version and SHA-256 in `cmake/bozo_engine.json` and fetched into
+`BozoEngine/` when configuring (`cmake -P cmake/bozo_engine_fetch.cmake` does it alone; nothing is downloaded while
+`BozoEngine/.release` matches the pin). An engine update changes that pin to a newer release. To build on engine work
+not yet released, point `-DBOZO_ENGINE_DIR=<a BozoEngine checkout>` at it.
 
 ### Windows
 
@@ -154,7 +159,8 @@ scripts/bench_run.sh --alone 60 "JC2 build" cmake --build build/bozo_game -j 4  
 | `scripts/` | Disc extraction, the bench lock wrapper |
 | `tools/` | Build-time converters (`jc2_bozo_*.py`, `jc2_mesh_pack.py`) and analysis helpers |
 | `docs/` | Bring-up notes, branding |
-| `BozoEngine/` | The engine (submodule) |
+| `cmake/` | The BozoEngine release the port builds on (`bozo_engine.json`: version and SHA-256) and its fetch |
+| `BozoEngine/` | The engine (MIT): the pinned release, fetched when configuring, not committed |
 
 Everything derived from the game (`game/`, `generated/`, `build/`, disc images, captures) is git-ignored. Never commit or
 redistribute it.

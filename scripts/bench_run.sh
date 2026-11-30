@@ -7,6 +7,8 @@ source "$(dirname "$0")/common.sh"
 # The lock tool is not written for common.sh's set -euo pipefail: its checks return false while it waits (two-slot
 # version, main c3524b7), which ended this script silently before the command ran.
 set +euo pipefail
+# The lock tool comes with the pinned BozoEngine release; a fresh clone fetches it first.
+[ -f "$ROOT/BozoEngine/tools/bench_lock.sh" ] || cmake -P "$ROOT/cmake/bozo_engine_fetch.cmake" || exit 1
 source "$ROOT/BozoEngine/tools/bench_lock.sh"
 [ -x "$ROOT/build/announce.sh" ] && export PS2X_BENCH_LOCK_ANNOUNCE="$ROOT/build/announce.sh"
 alone=""

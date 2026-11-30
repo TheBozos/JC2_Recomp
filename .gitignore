@@ -16,6 +16,10 @@ SLUS_*
 *.irx
 *.IMG
 
+# The BozoEngine release cmake/bozo_engine.json pins (cmake/bozo_engine_fetch.cmake)
+/BozoEngine/
+/.BozoEngine-unpack/
+
 # Local build trees
 build/
 out/

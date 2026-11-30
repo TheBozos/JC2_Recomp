@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(JC2_Recomp LANGUAGES CXX)
 
-# Jade Cocoon 2 (NTSC-U, SLUS-20309): a native PC port on BozoEngine (TheBozos/BozoEngine, the submodule). The game's
+# Jade Cocoon 2 (NTSC-U, SLUS-20309): a native PC port on BozoEngine (TheBozos/BozoEngine, the release cmake/bozo_engine.json pins). The game's
 # EE code is recompiled offline from the player's own disc files (game/), at build time, into build/; nothing from the
 # disc is committed. No PS2 hardware at any level: the game's calls are answered by native libraries and JC2's own
 # port code (runtime/).
@@ -14,7 +14,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(JC2_GAME_DIR "${CMAKE_SOURCE_DIR}/game" CACHE PATH "User-owned extracted disc files")
 set(JC2_ISO "${CMAKE_SOURCE_DIR}/Jade Cocoon 2 (USA).iso" CACHE FILEPATH "User-owned NTSC-U disc image")
-set(BOZO_ENGINE_DIR "${CMAKE_SOURCE_DIR}/BozoEngine" CACHE PATH "Pinned native engine source")
+# BozoEngine: the release cmake/bozo_engine.json pins, fetched into BozoEngine/ (cmake/bozo_engine_fetch.cmake), unless
+# BOZO_ENGINE_DIR names another tree (development: a BozoEngine checkout, for engine work not yet released).
+set(BOZO_ENGINE_DIR "" CACHE PATH "BozoEngine's source tree (default: the release cmake/bozo_engine.json pins, in BozoEngine/)")
+if(NOT BOZO_ENGINE_DIR OR BOZO_ENGINE_DIR STREQUAL "${CMAKE_SOURCE_DIR}/BozoEngine")
+  include("${CMAKE_SOURCE_DIR}/cmake/bozo_engine_fetch.cmake")
+  set(BOZO_ENGINE_DIR "${bozo_engine_tree}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/cmake/bozo_engine.json")
+endif()
 option(JC2_WINDOW "Build the SDL3 game window" OFF)
 set(BOZO_APP ${JC2_WINDOW} CACHE BOOL "" FORCE)
 set(BOZO_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
@@ -108,7 +115,8 @@ target_compile_options(jc2_audio_code PRIVATE -O1 -w)
 # The 3D models, converted offline from the player's disc into BozoEngine's mesh pack (game-derived: stays in build/).
 set(jc2_mesh_pack ${CMAKE_BINARY_DIR}/jc2_meshes.pack)
 add_custom_command(OUTPUT ${jc2_mesh_pack}
-  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/jc2_mesh_pack.py ${JC2_GAME_DIR} ${jc2_mesh_pack}
+  COMMAND ${CMAKE_COMMAND} -E env BOZO_ENGINE_TOOLS=${BOZO_ENGINE_DIR}/tools
+          ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/jc2_mesh_pack.py ${JC2_GAME_DIR} ${jc2_mesh_pack}
   DEPENDS tools/jc2_mesh_pack.py tools/jc2_models.py ${BOZO_ENGINE_DIR}/tools/native_pack/mesh.py
           ${JC2_GAME_DIR}/CDDATA.000 ${JC2_GAME_DIR}/CDDATA.LOC
   COMMENT "Converting JC2's 3D models into the mesh pack")
