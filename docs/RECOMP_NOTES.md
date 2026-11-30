@@ -660,7 +660,8 @@ options that set it (`runtime/jc2_debug.cpp`), to reach later content without pl
   bank 1 slot 0 at 0xDD6CF0): not in any bank when drawn, they came out as flat yellow squares. `residentCopy` finds the
   bank record with the same TEX0, place and size. JC2 prints "[jc2:fx] textured effect without a texture" with the
   banks when one is still missing.
-- Open: one static mesh near resource 1595 (0x1B9DDB0) once in the lesson, not found.
+- Open: one static mesh near resource 1595 (0x1B9DDB0) once in the lesson, not found. (Fixed 2026-11-30: a copied
+  model over resource 1595, see "Playing on after the Arena lesson".)
 - **`--battle` (2026-11-23, not finished)**: an event script starts a battle with command 0x1C of the executor
   0x1EB5D0 (third argument 1: the battle case at 0x1EC280; the kind, 0x89B071, from its fifth: 7 for the Arena lesson;
   the group from its fourth, `0x1A4CC0(n)` = 0x5857D0 + 0x30 n, 2000 groups, +0 the battle script's name such as
@@ -908,5 +909,12 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   likely the room's later versions. The king's lines in it are all the training ones.
 - Teleported past (the owner's choice): from s41000_throne_after_practice, `--chapter 6 --scene 0 --scene-at 41060`
   enters the Wind Forest, "Wind Bound 1", drawn, no fault to frame 46,000; state s41900_wind_ch6.
+- Fixed (runtime/jc2_meshes.cpp lookup): the Wind Forest's first random battle (state s45900_wind_battle) drew on
+  black, its stage missing ("static mesh ... (resource 1595): not in the pack"). The stage is a model copied alone
+  (resource 1704's sub-file at +0x20, 19,040 bytes, to 0x1B9C940) over memory the records still gave to resource
+  1595, a picture and a table with no models; lookup returned nothing for a resource without models instead of
+  searching for a copy, as it does for a resource whose models are not there. With the search, the forest battle has
+  its forest wall and ground, and the Arena battles get Levant's own formation ring back (it was missing, only the
+  opponent's was drawn; the same kind of copy).
 - The field menu shows Lv., Wt. and Reputation with no numbers: not yet known whether the save has none or the port
   leaves a font slot undrawn ("text in font slot 3: not drawn yet" in the log).

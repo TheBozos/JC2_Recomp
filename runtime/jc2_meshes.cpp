@@ -335,8 +335,10 @@ namespace jc2
                 return nullptr;
             resource = it->second.id;
             auto found = g_resources.find(it->second.id);
+            // A resource with no models at all (1595, a picture and a table): the forest battle's stage is copied over
+            // it, so the chain is a copy's (found below), not the resource's.
             if (found == g_resources.end())
-                return nullptr;
+                return discoverCopy(ram, chain) ? lookup(ram, chain, resource) : nullptr;
             for (const SubFile &s : found->second)
                 if (offset >= s.offset && offset < s.offset + s.size && s.file < g_pack.files().size())
                 {
