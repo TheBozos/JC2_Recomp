@@ -888,5 +888,25 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   Triangle opens the field menu (Items, Formation, Status, Options; Go Temple greyed). --scene 50 lands in the Jade
   Throne Room, not the hub menu. Next: read the player's position and the warp check (the disc test near line 584)
   from RAM to script it by numbers, rather than by guessed pad timings.
+- Levant's world matrix in the Arena: 0x6D6580 (rows: rotation, then the translation x, height, z at 0x6D65B0; a
+  copy at 0x746580). At s40600 he stands at (1.23, -0.29) by the small disc; Left moves x down about 0.076 a frame,
+  Up moves z up; Down 60 frames puts him on the big platform at (0.63, -3.59). Cross within 0.75 of the origin (the
+  small disc) does nothing.
+- In the Arena Cross anywhere starts the lady's two lines again (the "!" over Levant is her); in the Jade Throne Room
+  (--scene 50) Cross on the centre disc opens the hub menu (Throne Room, Room of Life, Arena, Kikinak & Co., Lounge,
+  Save; code 0x423680, hints at 0x64A470, its task record 0x649F20 is entry 17 of the table at 0x4E6EA0).
+- The training is not finished by "Stop fighting": the king (Throne Room, talked to from the centre disc, Up 90
+  frames then Cross) says "What's wrong? You're not finished with your battle training. Listen close to the Arena
+  instructor to learn all about the BeastAmulet.", and the left disc (Left 40, Down 12) does nothing, also with
+  --chapter 6. A Wind Beast practice battle (Down, Cross on the practice menu; opponent Ad Sula) changes nothing in the
+  story block (chapter 5, the same flags), and the script's Right+Cross reached "Give up". Not found: what the
+  instructor counts as finished.
+- The Throne Room's script is m2esA015 (scene 50; compiled MIPS at 0x940000, one routine 0x9404F0 with three events,
+  each opened by 0x1F3390 command 0xA4 with a target: 0x34 the king, 0x8F and 0x8E two others, then command 0xA5;
+  the third picks between "Where do you think you're going? ... walking through the Forest" and "First ... egg and
+  train for battle" with command 0xA1 3). --scene 50 always loads this script; the later scenes A016, A018... are
+  likely the room's later versions. The king's lines in it are all the training ones.
+- Teleported past (the owner's choice): from s41000_throne_after_practice, `--chapter 6 --scene 0 --scene-at 41060`
+  enters the Wind Forest, "Wind Bound 1", drawn, no fault to frame 46,000; state s41900_wind_ch6.
 - The field menu shows Lv., Wt. and Reputation with no numbers: not yet known whether the save has none or the port
   leaves a font slot undrawn ("text in font slot 3: not drawn yet" in the log).
