@@ -924,5 +924,21 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   0x1647E0(number + 0x10, number) writes the digits into the text record at number + 0x10, then the record is drawn
   as 0x1636E0's (0x163800); only 0x1636E0 was replaced, so the formatted records never reached the native text. Now
   0x163770 runs the game's formatter and draws the record natively.
+- Exploring on from s48500_wind_xp (walk 150 frames in turn, Right + Cross between): "Lv. UP!" and "SPT+1" after the
+  battle, then 10,000 frames in "Wind Bound 1" with no fault and no other battle; state s55000_wind_explore. Once:
+  "skinned mesh at 0xe7cab0 (resource 1869): not in the pack" (1869's model at +0x40, 100,032 bytes, is in the
+  pack; not looked into). A purple box seen empty in one capture was the "Experience earned!!" box closing.
+- Looking for the forest's exit by headless steps (build/scratch/explorer.py, not in the repo: load a state, hold a
+  direction 60 frames, save, read RAM; about a second a step): Levant's matrix is at 0x6D6580 in the forest too
+  (translation at 0x6D65B0); the forest is several screens with their own coordinates (stepping off an edge jumps
+  them, stage and sub-area unchanged); the word 0x6CC610 differs by screen in the field (27 the start screen, 19 and
+  10 others; it also changes in battles, so it is not a screen index as such). 600 steps (to frame 108,844, one
+  battle fought) stayed mostly on screen 27, walls blocking most moves, and found no stage exit. The actor table's
+  +0x190 positions are zero in the forest.
+- Teleported on (the owner's choice): from s55000_wind_explore, `--forest-stage 1 --scene 0 --scene-at 55060` enters
+  "Wind Bound 2" (state s55900_wind_stage1). Played to frame 66,000 with no fault: screens of forest and a crystal cave,
+  a battle at 58,100 (state s58000_wind2_battle) won with Burn Hit, damage "35", "Exp 16", "Exp 40", "Lv UP!", "HP+3",
+  "STR+1" all drawn. Black frames at 58,500 and 58,900 and a dark one at 60,500 are fades (battle to experience, to the
+  field, a screen change). Once each: skinned meshes of resources 1869 and 1886 "not in the pack".
 - The field menu shows Lv., Wt. and Reputation with no numbers: not yet known whether the save has none or the port
   leaves a font slot undrawn ("text in font slot 3: not drawn yet" in the log).
