@@ -316,15 +316,17 @@ namespace jc2
         // ---- Text: 0x1636E0(text), a string in a grid bitmap font ----
         // text (0x60 bytes): +0 the string (ASCII, up to 0x40 bytes; 0xB1-0xB9 switch the colour), +0x40 font slot,
         // +0x44/+0x48 x/y, +0x4C layer, +0x50 alpha, +0x54 colour index, +0x58 alignment (0 left, 1 right, 2 centred, on
-        // the visible characters' count x cell width), +0x5C extra advance. Font slots: 4 x 0xA0 bytes at 0x86A900:
+        // the visible characters' count x cell width), +0x5C extra advance. Font slots: 6 x 0xA0 bytes at 0x86A900:
         // +0x68/+0x6C cell width/height, +0x74 the charset string (a glyph is its character's position there; a missing
         // one is '0'), +0x7C/+0x80 columns/rows. Colours: 9 x 8 bytes at 0x4E7FA0 (+0 code, +1..3 RGB, +4 palette). The
-        // game loads each font (resources 0x625-0x627, bare TIM2 files in CDDATA) into GS memory and frees it: here the
+        // game loads each font (resources 0x625-0x62A, bare TIM2 files in CDDATA) into GS memory and frees it: here the
         // font is read from the disc's CDDATA.000 (CDDATA.LOC: 16-byte entries by resource id, +4 sector, +8 size).
         constexpr uint32_t kDrawText = 0x001636E0u;
         constexpr uint32_t kFontSlots = 0x0086A900u;
         constexpr uint32_t kTextColours = 0x004E7FA0u;
-        constexpr uint32_t kFontResources[3] = {0x625u, 0x626u, 0x627u};
+        // Slot n holds font kind n (0x164A80(kind) loads kind n into slot n through 0x163430): 3 is the numbers font
+        // (16x16 cells, 4x4, "0123456789MP/Lv ": levels, HP/MP, the battle's experience), 4 and 5 two more.
+        constexpr uint32_t kFontResources[6] = {0x625u, 0x626u, 0x627u, 0x628u, 0x629u, 0x62Au};
 
         std::map<uint32_t, std::vector<uint8_t>> fonts; // resource id -> its TIM2 file
 
@@ -367,7 +369,7 @@ namespace jc2
             const uint32_t text = ctx->r[4].uw[0];
             ctx->pc = ctx->r[31].uw[0];
             const uint32_t slot = r32(ram, text + 0x40);
-            if (slot >= 3)
+            if (slot >= 6)
             {
                 static bool warned = false;
                 if (!warned)
@@ -470,6 +472,31 @@ namespace jc2
             }
         }
 
+        // ---- Numbers: 0x163770(number), a value drawn as text ----
+        // number: +0x10 a text record (above; so its font slot is at number +0x50, its layer at +0x5C). When the font
+        // slot is loaded, 0x1647E0(number + 0x10, number) writes the value's digits into the record; the original then
+        // draws the record as 0x1636E0 does (0x163800). Levels, HP/MP, the battle's experience, reputation and money
+        // all come this way, mostly in the numbers font (slot 3).
+        constexpr uint32_t kDrawNumber = 0x00163770u;
+        constexpr uint32_t kFormatNumber = 0x001647E0u;
+
+        void drawNumber(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            const uint32_t number = ctx->r[4].uw[0], ra = ctx->r[31].uw[0];
+            const uint32_t slot = r32(ram, number + 0x50);
+            if (slot < 6 && r32(ram, kFontSlots + slot * 0xA0u) == 1)
+                if (RecompiledFunction format = rt->functions.generated(kFormatNumber))
+                {
+                    ctx->r[4].uw[0] = number + 0x10;
+                    ctx->r[5].uw[0] = number;
+                    ctx->r[31].uw[0] = ra;
+                    format(ram, ctx, rt);
+                }
+            ctx->r[4].uw[0] = number + 0x10;
+            ctx->r[31].uw[0] = ra;
+            drawText(ram, ctx, rt); // returns to ra
+        }
+
         // ---- Box fill: 0x167270(box), a framed box's gradient interior ----
         // box: +0 style, +4/+8 x/y, +0xC/+0x10 w/h, +0x18..+0x24 corner colours 0xRRGGBBAA (top left, bottom left, top
         // right, bottom right), +0x28 modulating colour, +0x2C layer, +0x30/+0x34 animation size (-1: none). Style:
@@ -567,6 +594,7 @@ namespace jc2
     {
         r.registerFunction(kDrawPicture, drawPicture);
         r.registerFunction(kDrawText, drawText);
+        r.registerFunction(kDrawNumber, drawNumber);
         r.registerFunction(kDrawBoxFill, drawBoxFill);
     }
 } // namespace jc2

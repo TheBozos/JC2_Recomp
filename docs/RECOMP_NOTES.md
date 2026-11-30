@@ -916,5 +916,13 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   searching for a copy, as it does for a resource whose models are not there. With the search, the forest battle has
   its forest wall and ground, and the Arena battles get Levant's own formation ring back (it was missing, only the
   opponent's was drawn; the same kind of copy).
+- The Wind Forest's battle plays through with Right+Cross every 250 frames (Burn Hit wins it): "Experience earned!!",
+  back in "Wind Bound 1" (states s45900_wind_battle, s48500_wind_xp).
+- Fixed (runtime/jc2_2d.cpp): no numbers anywhere (levels, HP/MP, Wt., reputation, money, the battle's experience).
+  Two causes. The font slots are six, slot n loaded with kind n by 0x164A80 (resources 0x625-0x62A; 3 is the numbers
+  font, 16x16 cells, 4x4, "0123456789MP/Lv "), and the port knew three. And numbers are drawn by 0x163770(number):
+  0x1647E0(number + 0x10, number) writes the digits into the text record at number + 0x10, then the record is drawn
+  as 0x1636E0's (0x163800); only 0x1636E0 was replaced, so the formatted records never reached the native text. Now
+  0x163770 runs the game's formatter and draws the record natively.
 - The field menu shows Lv., Wt. and Reputation with no numbers: not yet known whether the save has none or the port
   leaves a font slot undrawn ("text in font slot 3: not drawn yet" in the log).
