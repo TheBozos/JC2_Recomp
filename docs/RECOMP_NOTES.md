@@ -1126,3 +1126,7 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   Figle, Riko, Eka, Kilkil, Nito; 50 to 1200). `--warp` a step below and Cross. The Level 1 test (Reputation 10,
   three instructors in a row) is won by Cross alone (Burn Hit, Burn Shot; the win cheat matched nothing in it):
   "You get a new BeastAmulet!" (s351610_test1). Level 2 needs Reputation 45 (Levant has 10).
+- The Throne Room's gates at chapter 10 (objects 3 and 4, type 2, the discs left and right of the throne): the right
+  one (3.69, 1.23) is the Kaya Gate, "sealed by the Nagi Way of Divine Beasts. No one may enter."; the left one
+  (-3.69, 1.23; its tag reads 0xFF34 but it answers) is the Kumari Gate: "Select a Forest." Wind, Water, Earth, Fire;
+  Wind leads to Wind Bound 1 (scene 736, s343610_gate).
