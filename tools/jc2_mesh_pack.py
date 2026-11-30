@@ -21,11 +21,14 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 import hashlib
 import mmap
+import os
 import struct
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'BozoEngine' / 'tools'))
+# native_pack: BozoEngine's tools/ (BOZO_ENGINE_TOOLS, which the build sets to the engine it uses; else the pinned
+# release in BozoEngine/).
+sys.path.insert(0, os.environ.get('BOZO_ENGINE_TOOLS') or str(Path(__file__).resolve().parent.parent / 'BozoEngine' / 'tools'))
 import jc2_models  # noqa: E402
 from native_pack.mesh import MeshPackWriter  # noqa: E402
 
