@@ -44,6 +44,11 @@ if(NOT bozo_engine_have STREQUAL bozo_engine_want)
     set(bozo_engine_unpack "${bozo_engine_root}/.BozoEngine-unpack")
     file(REMOVE_RECURSE "${bozo_engine_tree}" "${bozo_engine_unpack}")
     file(ARCHIVE_EXTRACT INPUT "${bozo_engine_archive}" DESTINATION "${bozo_engine_unpack}")
+    # Its files dated now: unpacked with the archive's own dates (the release's, older than objects built since), a
+    # build made on the last release kept objects compiled against the old headers after a pin bump (Shinobido 0.7.0 ->
+    # 0.7.3: two files built on the old renderer.h, objects and the HUD missing from the picture).
+    file(GLOB_RECURSE bozo_engine_files LIST_DIRECTORIES false "${bozo_engine_unpack}/*")
+    file(TOUCH_NOCREATE ${bozo_engine_files})
     file(WRITE "${bozo_engine_unpack}/${bozo_engine_name}/.release" "${bozo_engine_want}\n")
     file(RENAME "${bozo_engine_unpack}/${bozo_engine_name}" "${bozo_engine_tree}")
     file(REMOVE_RECURSE "${bozo_engine_unpack}")
