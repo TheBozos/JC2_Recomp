@@ -438,62 +438,33 @@ namespace jc2
         g_pokes.push_back({address & 0x1FFFFFFu, value, frame});
     }
 
-    // --win-battles (F2 > Story "Win battles"): from two seconds into a battle, each second, the enemies' HP goes to 0. A battle's
-    // units are records 0x9B0 bytes apart (+0x3E0 the HP's maximum, +0x3E4 the HP, +0x4E8 a beast's name, +0x68C 0 on
-    // the enemies' side, 3 on Levant's), and the battle keeps four copies of the table in its heap (0x1C72080,
-    // 0x1C8B1C0, 0x1C9CF70, 0x1CA9810 in the Wind Forest's stage 15 fight): the units are found by their shape in
-    // 0x1C60000-0x1CC0000 and every copy is written, else the next copy brings the HP back.
+    // --win-battles (F2 > Story "Win battles"): any hit that takes an enemy's HP finishes it, so the battle ends the game's
+    // own way. 0x275890 applies one target's share of an action: a3 the action (+0x14 the target's record), t0 the
+    // target's index, the HP change the word at +0x20 + 4 * index, added to the record's +0x354. A record (0x9B0 bytes):
+    // +0x350/+0x354 the HP (maximum, value), +0x3E0/+0x3E4 the MP, +0x4E8 a name, +0x68C 3 for the enemies, 0 for
+    // Levant's beasts (Medina's HP 82 and the Water Forest boss's 1470 sit at +0x354; Burn Hit takes the boss from 1470
+    // to 1469). Writing the HP between frames does not do: at 0 nobody acts again, at 1 the boss heals (Yagiluna)
+    // before a hit lands, and the battle keeps copies of the table that bring a value back.
     std::atomic<bool> g_winBattles{false};
     void requestWinBattles(bool on) { g_winBattles = on; }
-    namespace
+    constexpr uint32_t kApplyHit = 0x00275890u;
+    void applyHit(uint8_t *ram, R5900Context *ctx, Runtime *rt)
     {
-        uint64_t g_battleSince = 0;
-        // A unit record: both stat blocks sensible (+0x350/+0x354 and +0x3E0/+0x3E4: a maximum of at least 20 and
-        // the value within it), the side 0 (enemies) or 3 (Levant's).
-        bool unitShape(const uint8_t *ram, uint32_t a)
+        const uint32_t action = ctx->r[7].uw[0], index = ctx->r[8].uw[0] & 0xFFu;
+        if (g_winBattles && action >= 0x100000u && action + 0x60u <= 0x2000000u)
         {
-            const int32_t max = int32_t(r32(ram, a + 0x3E0)), hp = int32_t(r32(ram, a + 0x3E4));
-            const int32_t max2 = int32_t(r32(ram, a + 0x350)), v2 = int32_t(r32(ram, a + 0x354));
-            const uint32_t side = r32(ram, a + 0x68C);
-            return max >= 20 && max < 100000 && hp >= 0 && hp <= max && max2 >= 20 && max2 < 100000 && v2 >= 0 &&
-                   v2 <= max2 && (side == 0 || side == 3);
-        }
-        void winBattle(uint8_t *ram, uint64_t frame)
-        {
-            const uint32_t s = modeBytes(ram);
-            if (!s || ram[s] != kModeBattle)
+            const uint32_t target = r32(ram, action + 0x14), change = action + 0x20u + index * 4u;
+            if (target >= 0x100000u && target + 0x9B0u <= 0x2000000u && r32(ram, target + 0x68C) == 3)
             {
-                g_battleSince = 0;
-                return;
-            }
-            if (!g_battleSince)
-                g_battleSince = frame;
-            // Every second from two seconds in (a battle builds its tables' copies as it goes, after its opening
-            // talk; a copy left alone brings the HP back).
-            if (frame < g_battleSince + 120 || (frame - g_battleSince) % 60 != 0)
-                return;
-            // Each table starts with Levant's side (3) and goes on 0x9B0 at a time; its side-0 units are the enemies.
-            int killed = 0, tables = 0;
-            for (uint32_t a = 0x1C60000u + 0x9B0u; a + 0x9B0u * 12 < 0x1CC0000u; a += 0x10u)
-            {
-                if (!unitShape(ram, a) || r32(ram, a + 0x68C) != 3)
-                    continue;
-                if (unitShape(ram, a - 0x9B0u) && r32(ram, a - 0x9B0u + 0x68C) == 3)
-                    continue; // not the table's first
-                ++tables;
-                for (uint32_t k = 0; k < 12 && unitShape(ram, a + k * 0x9B0u); ++k)
+                const int32_t hp = int32_t(r32(ram, target + 0x354)), delta = int32_t(r32(ram, change));
+                if (delta < 0 && hp > 0 && hp + delta > 0)
                 {
-                    const uint32_t u = a + k * 0x9B0u;
-                    if (r32(ram, u + 0x68C) == 0 && r32(ram, u + 0x3E4) != 0)
-                    {
-                        w32(ram, u + 0x3E4, 0);
-                        ++killed;
-                    }
+                    w32(ram, change, uint32_t(-hp));
+                    say("Battle: a hit of " + std::to_string(-delta) + " takes the enemy's " + std::to_string(hp) + " HP");
                 }
             }
-            if (killed)
-                say("Battle: " + std::to_string(killed) + " enemy HP set to 0 in " + std::to_string(tables) + " tables");
         }
+        rt->functions.generated(kApplyHit)(ram, ctx, rt);
     }
 
     void debugFrame(uint8_t *ram, uint64_t frame)
@@ -501,8 +472,6 @@ namespace jc2
         g_ram = ram;
         g_frame = frame;
         applyStory(ram);
-        if (g_winBattles)
-            winBattle(ram, frame);
         std::lock_guard<std::mutex> lock(g_pokeLock);
         for (auto it = g_pokes.begin(); it != g_pokes.end();)
             if (frame >= it->frame)
@@ -633,6 +602,7 @@ namespace jc2
         r.registerFunction(kFieldTask, fieldTask);
         r.registerFunction(kEnemySetup, enemySetup);
         r.registerFunction(kSceneExit, sceneExit);
+        r.registerFunction(kApplyHit, applyHit);
     }
 
     void installDebug(uint8_t *ram, std::function<void(const std::string &)> message)

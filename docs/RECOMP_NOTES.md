@@ -1035,13 +1035,18 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   s233630_wind_stage16); the level loop then took stages 16 to 29 (sub-areas 4, 18, 1, 19, 32, 15, 14, 3, 28, 22,
   23, 29, 34, 40) with no fault, chapter still 6. Stage 29 is "Wind Sport 7", a cliff top with no field objects (no
   portal: the loop stops; s258290_wind_stage29). The forests' levels alone do not move the chapter.
-- `--win-battles` (F2 > Story "Win battles"): two seconds into a battle (mode 3) the enemies' HP is set to 0. The
-  battle's units are records 0x9B0 bytes apart: +0x350/+0x354 and +0x3E0/+0x3E4 two stat blocks (maximum, value;
-  +0x3E4 the HP the damage takes), +0x4E8 a beast's name, +0x68C the side (3 Levant's, 0 the enemies'). The battle
-  keeps four copies of the table in its heap (stage 15: 0x1C72080, 0x1C8B1C0, 0x1C9CF70, 0x1CA9810); one copy alone
-  written changes nothing (the others bring it back). The cheat finds each table by its first record (side 3, both
-  blocks sensible, the one before not a side-3 record) and walks it 0x9B0 at a time, zeroing the side-0 units' HP:
-  "12 enemy HP set to 0 in 4 tables" (a looser shape test matched 285 places, Medina's MP among them).
+- `--win-battles` (F2 > Story "Win battles"): any hit that takes an enemy's HP finishes it, so the battle ends the
+  game's own way. It wraps 0x275890, which applies one target's share of an action (a3 the action, +0x14 the target's
+  record; t0 the target's index; the HP change the word at +0x20 + 4 * index, added to the record's +0x354). The
+  battle's units are records 0x9B0 bytes apart: +0x350/+0x354 the HP (maximum, value), +0x3E0/+0x3E4 the MP, +0x4E8
+  a name, +0x68C the side (3 the enemies', 0 Levant's beasts). The first version read the two blocks and the sides
+  the other way round and zeroed the side-0 units' +0x3E4 every second, the MP of Levant's own beasts; its stage 15
+  "win" came from the fight going on as usual. The Water Forest boss settled it: Medina's HP 82 and the boss's 1470
+  sit at +0x354, Burn Hit takes the boss's from 1470 to 1469, and its 3658 at +0x3E4 drops by 38 for Ramakite and 64
+  for Dark Crash. Writing the HP between frames does not do: at 0 nobody acts again, at 1 the boss heals (Yagiluna)
+  before a hit lands, and the battle keeps copies of the table (0x1C716D0 and 0x1C8A810 there; four in the Wind
+  Forest's stage 15 fight) that bring a value back. From l14exit with the cheat: "a hit of 1 takes the enemy's 1470
+  HP" at frame 372,873, and the Orb's scene follows. Duels where no beast of Levant's comes in still need "Give up".
   `--poke ADDR,VALUE,FRAME` writes a word at a frame (the test tool used to find this).
 - With it the stage 15 boss is won (s243000_wind_boss_won): an Attack for 104, "Oh, no... I lost...", then the
   hunter's scene ("You did it, Gil. Great!", "Now I can continue my tail research and Orb research... The Orb does not
@@ -1130,3 +1135,29 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   one (3.69, 1.23) is the Kaya Gate, "sealed by the Nagi Way of Divine Beasts. No one may enter."; the left one
   (-3.69, 1.23; its tag reads 0xFF34 but it answers) is the Kumari Gate: "Select a Forest." Wind, Water, Earth, Fire;
   Wind leads to Wind Bound 1 (scene 736, s343610_gate).
+- The Wind Forest at chapter 10 (the level loop from s343610_gate): stages 0-14 as before (scenes 736, 1130, 1112,
+  28, 737, 1132, 744, 29, 0, 1075, 738, 30, 739, 1172, 1144), then stage 15 (sub-area 40) is Ronga-Ronga's rematch,
+  scene 741 (K007). In these duels Cross alone picks Summon, which calls a beast not yet out: "No Divine Beasts."
+  means none is left to call, not that Levant has none. Right opens Kahu's ring and Cross there brings Medina in
+  (no cheat needed). The win cheat matches nothing in this duel; Medina loses ("That's all, folks."), giving up ends
+  it too, and both give the same closing talk ("The Orb does not shine? Still insufficient?") and the Throne Room.
+- `--forest-stage 16 --scene 0` (s345100_wind16) and the loop: stages 16-29 as at chapter 6, stage 29 "Wind Sport 7"
+  (sub-area 40) with no active field object. Teleporting there to the unseen K scenes 742 (K009), 743 (K101), 745
+  (K103) and 746 (K104) leaves Levant walking on the same empty cliff. Where the Wind Orb comes from is not found.
+- The Water Forest at chapter 10 (Kumari Gate, Down, Cross, Cross: "Water Visit 1", area 0, scene 581;
+  s339610_water): the loop takes stages 0-14 (scenes 581, 582, 583, 16, 592, 595, 589, 17, 584, 1074, 585, 18, 1141,
+  1160, 598), then stage 15 (sub-area 40) is the Water Orb's event, scene 586: Kapu ("Kapu, do not... come near"),
+  "... It broke.", the Kalma speaks through Kahu ("The Orb for banishing me actually summons me", "Only one deserves
+  the Orb..."), turns on Kapu ("If you're a friend, DIE!"), then a boss fight: "Hehehe. Well, now. I'll put you out
+  of your pain." Medina and Agnite come in (Burn Hit), the boss (1470 HP, 3658 MP; Ramakite, Defense up, Dark Crash) knocks
+  them out, and Levant is left with "No Divine Beasts." (states: build/scratch/water10/l14exit.state before the
+  event, s384460_water15 stuck in the fight).
+- The boss's record is 0x1C716D0 (copy 0x1C8A810): 1470 HP at +0x354, 3658 MP at +0x3E4, side 3. Its HP set to 0
+  deadlocks as in the duels (nobody acts); set to 1 at frame 372,050 the boss plays differently (Yagiluna) and wins.
+  Set to 1 at 372,850 (`--poke 0x1c71a24,1,372850` from l14exit, after its first move is chosen), Medina's Burn Hit
+  knocks it out: "Experience earned!!", level-ups, "Merging now possible.", then the Orb's scene (Kapu: "Bad
+  dragon... dead...", "The Orb... granted... my wish...", Levant: "O Water Orb! Save Cure!"; s383960_wa22). Cross
+  on: "She's gone...", Nico ("You think my voice reached the Orb?"), "Water Orb picked up.", the king ("It looks like
+  you managed to get the first Orb. Only three Orbs left...") and the hub at **chapter 11** (scene 64, area 10;
+  s398960_waterorb). Giving up instead (Triangle: "Items", "Escape": "You couldn't escape!!") ends with Levant
+  fallen and Cure's "I'm sorry..." in the Throne Room, chapter still 10.
