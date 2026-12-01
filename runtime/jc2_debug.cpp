@@ -438,15 +438,18 @@ namespace jc2
         g_pokes.push_back({address & 0x1FFFFFFu, value, frame});
     }
 
-    // --win-battles (F2 > Story "Win battles"): any hit that takes an enemy's HP finishes it, so the battle ends the game's
-    // own way. 0x275890 applies one target's share of an action: a3 the action (+0x14 the target's record), t0 the
-    // target's index, the HP change the word at +0x20 + 4 * index, added to the record's +0x354. A record (0x9B0 bytes):
-    // +0x350/+0x354 the HP (maximum, value), +0x3E0/+0x3E4 the MP, +0x4E8 a name, +0x68C 3 for the enemies, 0 for
-    // Levant's beasts (Medina's HP 82 and the Water Forest boss's 1470 sit at +0x354; Burn Hit takes the boss from 1470
-    // to 1469). Writing the HP between frames does not do: at 0 nobody acts again, at 1 the boss heals (Yagiluna)
-    // before a hit lands, and the battle keeps copies of the table that bring a value back.
+    // --win-battles (F2 > Story "Win battles"): Levant's beasts take no damage and any hit on another unit finishes it, so
+    // the battle ends the game's own way. 0x275890 applies one target's share of an action: a3 the action (+0x14 the
+    // target's record), t0 the target's index, the HP change the word at +0x20 + 4 * index, added to the record's +0x354.
+    // A unit's record (0x9B0 bytes): +0x350/+0x354 the HP (maximum, value), +0x3E0/+0x3E4 the MP, +0x40C 3 for Levant's
+    // beasts in the field (Medina and Agnite in the Water and Earth Forests' stage 15 fights; 0 for the Water boss and
+    // Cocona's beasts); the record after them is Levant's own (1 HP in the Fire Forest's duel, where a hit of 1 on it
+    // ends the duel lost). The battle keeps several copies of its table, in different orders, so neither a slot nor +0x68C
+    // tells the sides apart. Writing the HP between frames does not do: at 0 nobody acts again, at 1 the Water boss heals
+    // (Yagiluna) before a hit lands, and a copy brings a value back.
     std::atomic<bool> g_winBattles{false};
     void requestWinBattles(bool on) { g_winBattles = on; }
+    const bool traceBattle = std::getenv("JC2_TRACE_BATTLE") != nullptr;
     constexpr uint32_t kApplyHit = 0x00275890u;
     void applyHit(uint8_t *ram, R5900Context *ctx, Runtime *rt)
     {
@@ -454,13 +457,25 @@ namespace jc2
         if (g_winBattles && action >= 0x100000u && action + 0x60u <= 0x2000000u)
         {
             const uint32_t target = r32(ram, action + 0x14), change = action + 0x20u + index * 4u;
-            if (target >= 0x100000u && target + 0x9B0u <= 0x2000000u && r32(ram, target + 0x68C) == 3)
+            if (target >= 0x100000u && target + 0x9B0u <= 0x2000000u)
             {
-                const int32_t hp = int32_t(r32(ram, target + 0x354)), delta = int32_t(r32(ram, change));
-                if (delta < 0 && hp > 0 && hp + delta > 0)
+                const int32_t max = int32_t(r32(ram, target + 0x350)), hp = int32_t(r32(ram, target + 0x354)),
+                              delta = int32_t(r32(ram, change));
+                // Levant's beasts, and the unit after them in the table: Levant himself (1 HP; a hit on him loses a duel).
+                const bool levants = r32(ram, target + 0x40C) == 3 ||
+                                     (target >= 0x100000u + 0x9B0u && r32(ram, target - 0x9B0u + 0x40C) == 3);
+                if (traceBattle)
+                    std::printf("[jc2:battle] frame %llu: hit on %#x (%s, HP %d/%d) change %d\n",
+                                (unsigned long long)g_frame.load(), target, levants ? "Levant's" : "other", hp, max, delta);
+                if (delta < 0 && max > 0 && max < 100000 && hp > 0)
                 {
-                    w32(ram, change, uint32_t(-hp));
-                    say("Battle: a hit of " + std::to_string(-delta) + " takes the enemy's " + std::to_string(hp) + " HP");
+                    if (levants)
+                        w32(ram, change, 0);
+                    else if (hp + delta > 0)
+                    {
+                        w32(ram, change, uint32_t(-hp));
+                        say("Battle: a hit of " + std::to_string(-delta) + " takes the enemy's " + std::to_string(hp) + " HP");
+                    }
                 }
             }
         }
@@ -562,7 +577,6 @@ namespace jc2
     constexpr uint32_t kFieldTask = 0x001A1670u;
     constexpr uint32_t kEnemySetup = 0x00286260u;
     constexpr uint32_t kSceneExit = 0x001E7500u;
-    const bool traceBattle = std::getenv("JC2_TRACE_BATTLE") != nullptr;
     void fieldTask(uint8_t *ram, R5900Context *ctx, Runtime *rt)
     {
         const uint32_t task = ctx->r[4].uw[0];

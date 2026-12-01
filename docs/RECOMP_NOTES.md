@@ -1035,18 +1035,20 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   s233630_wind_stage16); the level loop then took stages 16 to 29 (sub-areas 4, 18, 1, 19, 32, 15, 14, 3, 28, 22,
   23, 29, 34, 40) with no fault, chapter still 6. Stage 29 is "Wind Sport 7", a cliff top with no field objects (no
   portal: the loop stops; s258290_wind_stage29). The forests' levels alone do not move the chapter.
-- `--win-battles` (F2 > Story "Win battles"): any hit that takes an enemy's HP finishes it, so the battle ends the
-  game's own way. It wraps 0x275890, which applies one target's share of an action (a3 the action, +0x14 the target's
-  record; t0 the target's index; the HP change the word at +0x20 + 4 * index, added to the record's +0x354). The
-  battle's units are records 0x9B0 bytes apart: +0x350/+0x354 the HP (maximum, value), +0x3E0/+0x3E4 the MP, +0x4E8
-  a name, +0x68C the side (3 the enemies', 0 Levant's beasts). The first version read the two blocks and the sides
-  the other way round and zeroed the side-0 units' +0x3E4 every second, the MP of Levant's own beasts; its stage 15
-  "win" came from the fight going on as usual. The Water Forest boss settled it: Medina's HP 82 and the boss's 1470
-  sit at +0x354, Burn Hit takes the boss's from 1470 to 1469, and its 3658 at +0x3E4 drops by 38 for Ramakite and 64
-  for Dark Crash. Writing the HP between frames does not do: at 0 nobody acts again, at 1 the boss heals (Yagiluna)
-  before a hit lands, and the battle keeps copies of the table (0x1C716D0 and 0x1C8A810 there; four in the Wind
-  Forest's stage 15 fight) that bring a value back. From l14exit with the cheat: "a hit of 1 takes the enemy's 1470
-  HP" at frame 372,873, and the Orb's scene follows. Duels where no beast of Levant's comes in still need "Give up".
+- `--win-battles` (F2 > Story "Win battles"): Levant's beasts take no damage and any hit on another unit finishes it,
+  so the battle ends the game's own way. It wraps 0x275890, which applies one target's share of an action (a3 the
+  action, +0x14 the target's record; t0 the target's index; the HP change the word at +0x20 + 4 * index, added to the
+  record's +0x354). A unit's record is 0x9B0 bytes: +0x350/+0x354 the HP (maximum, value), +0x3E0/+0x3E4 the MP,
+  +0x40C 3 for Levant's beasts in the field (Medina and Agnite in the Water and Earth fights; 0 for the Water boss and
+  Cocona's beasts), +0x4E8 a name; the record after Levant's beasts is Levant's own (1 HP in the duels: a hit of 1 on
+  it loses the Fire Forest's duel, so the cheat protects it too). The battle keeps several copies of its unit table (a header record with 11 at
+  +0x840 before each), not in the same order: in the Earth fight one copy has Cocona's beasts in slots 1-4 and
+  Levant's after, another Levant's first, so neither a slot nor +0x68C (3 for the Water boss, 0 for Cocona's beasts)
+  tells the sides apart. The first version read the two stat blocks the other way round and zeroed the "side 0"
+  units' +0x3E4 every second, the MP of Levant's own beasts; its Wind stage 15 "win" came from the fight going on as
+  usual. Writing the HP between frames does not do: at 0 nobody acts again, at 1 the Water boss heals (Yagiluna)
+  before a hit lands, and a copy brings a value back. `JC2_TRACE_BATTLE=1` prints every hit (target, HP, change).
+  Duels where no beast of Levant's comes in still need "Give up".
   `--poke ADDR,VALUE,FRAME` writes a word at a frame (the test tool used to find this).
 - With it the stage 15 boss is won (s243000_wind_boss_won): an Attack for 104, "Oh, no... I lost...", then the
   hunter's scene ("You did it, Gil. Great!", "Now I can continue my tail research and Orb research... The Orb does not
@@ -1161,3 +1163,27 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   you managed to get the first Orb. Only three Orbs left...") and the hub at **chapter 11** (scene 64, area 10;
   s398960_waterorb). Giving up instead (Triangle: "Items", "Escape": "You couldn't escape!!") ends with Levant
   fallen and Cure's "I'm sorry..." in the Throne Room, chapter still 10.
+- Chapter 11: Throne Room from the hub menu, a step Down off the centre disc (a `--warp` waits for the walking
+  state 0x19; Levant arrives on the disc in 0x17, where Cross opens the hub menu), the warp to the Kumari Gate, Cross,
+  Down, Down, Cross: "Earth Erosion 1" (scene 793, area 3; s408960_earth). The loop takes stages 0-14 (scenes 793, 794, 795, 10, 796, 797, 799,
+  11, 810, 1119, 1098, 12, 801, 803, 1138; build/scratch/earth11), stage 15 (sub-area 40) is scene 804: Cocona and the
+  Sweet Knights ("You're not getting the Orb!", Vanilla, "We just can't let our dreams die like this!"), a duel with
+  Cocona's four beasts (303, 364, 346, 259 HP; Vahludide, Total Loss). Without the beasts' protection Medina and
+  Agnite fall before they act; with it four hits finish Cocona's beasts, then "I... lost...", "So we couldn't get the
+  Earth Orb after all", the Sweet Knights disbanded, "Earth Orb picked up.", the king ("This is the second Orb... Only
+  two Orbs left.") and the hub at **chapter 12** (scene 65; s476310_e16).
+- Chapter 12: the same route with three Downs: "Fire Spy 1" (scene 668, area 1; s480310_fire). The loop takes stages
+  0-14 (scenes 668, 654, 673, 22, 669, 666, 656, 23, 658, 660, 661, 24, 672, 1156, 1140; build/scratch/fire12);
+  stage 15 is scene 662: Nam ("The Orb chooses people. It shines not on the unworthy.", the Orb shining for Kahu,
+  "I'll never accept that!"), a duel with Nam's four beasts. A hit of 1 on Levant's own record ended it lost ("Oh
+  well... That's all folks.", the chapter still 12 and the king's "find the last two"); with that record protected,
+  four hits finish Nam's beasts (268, 229, 247, 5 HP), "We have a winner.", Nam asks the master to take him as a
+  pupil, "Fire Orb picked up." and the hub at **chapter 13** (scene 66; s548660_f15).
+- Chapter 13: the gate with no Down: "Wind Bound 1" (scene 736, area 2; s552660_wind13). The loop takes stages 0-14
+  (scenes 736, 1130, 1112, 28, 737, 1132, 744, 29, 0, 1075, 738, 30, 739, 1172, 1144; build/scratch/wind13), stage
+  15 is Ronga-Ronga's rematch (scene 741). Medina lands a hit on his side about every 10,000 frames (many of the
+  "hits" there are group effects with no HP change); after about 44,000 frames his units are gone: "So all options...
+  exhausted?", Gil and the legend ("When 4 Orbs come together, the hero bathes in white light and black shadow opens
+  the gate."), "Wind Orb picked up.", the king ("the preparations for the Kalma summoning are complete"), talks with
+  Nico, the fairy and the master ("The enemy you fight from now on is yourself."), and the Throne Room at **chapter
+  14** (scene 74) beside the Kaya Gate ("sealed by the Nagi Way of Divine Beasts"; s661010_w15d).
