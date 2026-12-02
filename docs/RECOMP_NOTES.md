@@ -1282,9 +1282,12 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   level has event scenes besides the plain forest scene 5** (the level's scene comes from the exit taken):
   Water's are 187-194 (B302 stage 2, B303/B304 the Terminus, B305 level 2's gate, B306 Dry Riverbed, B306B, B308,
   B310 the end); Wind/Earth/Fire's likely 195-202 (B321-B331), 203-209 (B332-B341), 210- (B342-). `--scene 5
-  --forest-stage N` skips them, which is why no crystal appeared. Their script is talk 0x8D (141), the automatic
-  "scene start" talk (0x1E5DE0 sets scene + 0x8A6 to 0x8D when the scene is not done); a teleport does not start
-  it, so `--poke 0x1e2d654,0x8d0000,F` (talk id 0x8D into scene 0x1E2CDB0 + 0x8A6) does. Tool:
+  --forest-stage N` skips them, which is why no crystal appeared. Their script is talk 0x8D (141). For these
+  scenes 0x1E5DE0 does not set it at the scene's start (they are not in its lists; they fall through to
+  0x1E616C): the talk is a type 2 trigger object in a side room (scene 188: tag 0x1FF00, room 0, at (-0.1, 0.1)),
+  started by the field step 0x1E4220 when Kahu walks onto it. Checked: entering scene 188's room 0 by its cocoon
+  and stepping onto the spot plays the crystal event by itself ("talk id 0 -> 141 across 0x1e4220"). As a shortcut
+  past the walking, `--poke 0x1e2d654,0x8d0000,F` (talk id 0x8D into scene 0x1E2CDB0 + 0x8A6) starts it anywhere. Tool:
   build/scratch/scriptcalls.py DUMP START END lists a loaded script's command calls with their constant arguments
   (op 0x1C a battle: group, kind; op 0xA3 the battle's result; op 0x17/0xA5 phases; 0x98 give item).
   Route played: `--scene 188 --forest-stage 7` + the poke: battle with group 223 (1040 HP), Nico "What's this?
@@ -1307,8 +1310,9 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   ("Wilderness", "Desolate Field"): 210 B342 crystal (stage 7, 1317 HP: "Green Crystal picked up."), 212 B344 gate
   (stage 2), 213 B345 boss (stage 3: Cocona of the Sweet Knights, 1789 HP; the Mark of Earth): "All of the Orbs got
   their color back... you're gonna be the real Chosen One" -> **chapter 25** (scene 173, then the hub, scene 57;
-  s880370_z1). Scenes 201 (B329) and 208 (B339) loaded at stage 0 stall ("no game frame ended"): not needed here,
-  not looked at yet.
+  s880370_z1). Scenes 201 (B329) and 208 (B339) stalled ("no game frame ended", both at the same frame and clock)
+  only when teleported into from a chapter 20 state, before their dungeons: an out-of-order teleport, not seen in
+  the story's own order (Fire's and Wind's aftermaths played through).
 - **Lilith's Lair and the ending** (2026-12-03). From the chapter 25 hub: Down off the disc, `--warp 3.69,1.23`,
   Cross: the Entrance of Darkness is now scene 176 (talk spots 0x8D at (-10.5, 1.3), the nest-hole 0x8E at
   (-10.5, 0.1), 0x8F-0x92 on the four doors). Its scene-start talk (poke 0x8D): "The nest-hole is calling... Let's
