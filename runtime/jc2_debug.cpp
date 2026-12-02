@@ -743,24 +743,44 @@ namespace jc2
 
     void installDebugOverrides(bozo::port::Registry &r)
     {
-        r.registerFunction(0x1E7D80u, watchTalk<0x1E7D80u>);
-        r.registerFunction(0x1AE480u, watchTalk<0x1AE480u>);
-        r.registerFunction(0x1B2230u, watchTalk<0x1B2230u>);
-        r.registerFunction(0x1D9D30u, watchTalk<0x1D9D30u>);
-        r.registerFunction(0x1E4220u, watchTalk<0x1E4220u>);
-        r.registerFunction(0x1E5DE0u, watchTalk<0x1E5DE0u>);
-        r.registerFunction(0x1E70B0u, watchTalk<0x1E70B0u>);
-        r.registerFunction(0x1F4220u, watchTalk<0x1F4220u>);
-        r.registerFunction(0x1F5540u, watchTalk<0x1F5540u>);
-        r.registerFunction(0x201250u, traceTurn<0x201250u>);
-        r.registerFunction(0x203580u, traceTurn<0x203580u>);
-        r.registerFunction(0x2031F0u, traceTurn<0x2031F0u>);
-        r.registerFunction(0x178290u, traceTurn<0x178290u>);
-        r.registerFunction(0x1EB5D0u, scriptCommand<0x1EB5D0u>);
-        r.registerFunction(0x1F3390u, scriptCommand<0x1F3390u>);
-        r.registerFunction(0x1F4B20u, scriptCommand<0x1F4B20u>);
-        r.registerFunction(0x1F2390u, scriptCommand<0x1F2390u>); // the second executor (op 0x77 starts a talk)
-        r.registerFunction(0x1D7800u, scriptCommand<0x1D7800u>); // an object activated (a talk trigger)
+        // The trace overrides are installed only with their trace on: they call the game's code from C++ and change
+        // how it runs (a run with them all in place ended in an uncaught bozo::ee::StopGuest during a voice line).
+        if (traceScript)
+            r.registerFunction(0x1E7D80u, watchTalk<0x1E7D80u>);
+        if (traceScript)
+            r.registerFunction(0x1AE480u, watchTalk<0x1AE480u>);
+        if (traceScript)
+            r.registerFunction(0x1B2230u, watchTalk<0x1B2230u>);
+        if (traceScript)
+            r.registerFunction(0x1D9D30u, watchTalk<0x1D9D30u>);
+        if (traceScript)
+            r.registerFunction(0x1E4220u, watchTalk<0x1E4220u>);
+        if (traceScript)
+            r.registerFunction(0x1E5DE0u, watchTalk<0x1E5DE0u>);
+        if (traceScript)
+            r.registerFunction(0x1E70B0u, watchTalk<0x1E70B0u>);
+        if (traceScript)
+            r.registerFunction(0x1F4220u, watchTalk<0x1F4220u>);
+        if (traceScript)
+            r.registerFunction(0x1F5540u, watchTalk<0x1F5540u>);
+        if (std::getenv("JC2_TRACE_TURN"))
+            r.registerFunction(0x201250u, traceTurn<0x201250u>);
+        if (std::getenv("JC2_TRACE_TURN"))
+            r.registerFunction(0x203580u, traceTurn<0x203580u>);
+        if (std::getenv("JC2_TRACE_TURN"))
+            r.registerFunction(0x2031F0u, traceTurn<0x2031F0u>);
+        if (std::getenv("JC2_TRACE_TURN"))
+            r.registerFunction(0x178290u, traceTurn<0x178290u>);
+        if (traceScript)
+            r.registerFunction(0x1EB5D0u, scriptCommand<0x1EB5D0u>);
+        if (traceScript)
+            r.registerFunction(0x1F3390u, scriptCommand<0x1F3390u>);
+        if (traceScript)
+            r.registerFunction(0x1F4B20u, scriptCommand<0x1F4B20u>);
+        if (traceScript)
+            r.registerFunction(0x1F2390u, scriptCommand<0x1F2390u>); // the second executor (op 0x77 starts a talk)
+        if (traceScript)
+            r.registerFunction(0x1D7800u, scriptCommand<0x1D7800u>); // an object activated (a talk trigger)
         r.registerFunction(kSceneStep, sceneStep);
         r.registerFunction(kFieldTask, fieldTask);
         r.registerFunction(kEnemySetup, enemySetup);

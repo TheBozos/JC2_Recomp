@@ -1245,3 +1245,71 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   reliable: the jump table leaves the function early); `JC2_TRACE_TEXT` logs a line again each time it comes back.
   Field scenes (kind 1) run their script from 0x1E7D80, not 0x1E7B90. In Kikinak & Co. Cross on the centre disc
   after a `--warp` there opened no menu (the warp skips the disc's arrival state); `--scene` was the way out.
+- **The Entrance of Darkness** (scene 162, area 8, sub-area 7): no exit portal (the level loop stops there). Type 2
+  objects at the entry (-24.4, 0.1; +0x54 2), the centre (-3.45, -2.9; +0x54 1) and four doors, each one twice:
+  (-6.6, 21.0), (7.5, 12.2), (14.3, -5.4), (2.6, -23.5). A door opens on Cross while facing it: `--warp -6.6,19.8`,
+  Up, Cross ("It's shining... A princessvine of Darkness?... a Disciple of Darkness is inside") -> **chapter 20**,
+  "Dry River Level 1" (scene 5 DAQUA, area 4; s702400_d3). The level loop (`--open-exits --warp-exit`) went stage
+  0 -> 2 (scene 187) -> 6 "End of Stagnant Pond", whose exit (+0x54 100: back to scene 162) offers "Go ahead /
+  Save" and returns to the Entrance. Per Almar's guide: each dark forest has branches, exits that send you back,
+  and a locked gate (here on the 2nd level, the princessvine to the boss behind it) opened by a coloured crystal
+  from a Kalma in an ogrevine on the "Terminus" level (here End of Stagnant Pond). Objects: type 3 (+0x54 666) the
+  roaming Kalmas (Cross facing one: a battle; four in stage 6, nine in stage 1: all won with the cheat, no crystal
+  given; 0x879390 1 -> 3 after the first), type 6 next to a type 18 closed portals (stage 1: (17.56, 6.49),
+  (6.29, 20.55) a large blue cocoon in vines, (6.27, 51.93), (21.25, 57.8)), type 9 + 18 open exits (stage 1:
+  (25.92, 10.24) +0x54 101 to stage 4 "Stagnant Pond Level 3", (9.22, 35.97) 100 to the Entrance), type 22 at
+  (3.19, 5.82) off the floor. `--scene 5 --forest-stage N` reaches a stage directly (s714470_d10: Dry River Level 2).
+  Open: which object is the ogrevine holding the crystal's Kalma, and what opens the cocoon gate.
+- Dark Water, more (2026-12-02): the level names by stage (`--scene 5 --forest-stage N`): 0 Dry River Level 1,
+  1 Level 2, 2 Stagnant Pond Level 2, 3 Dry Riverbed, 4 Stagnant Pond Level 3, 5 Abyss Level 3, 6 End of Stagnant
+  Pond, 7-10 Stagnant Pond Terminus, 11 Stagnant Pond Bottom (8-11 load with an empty object table: no objects, no
+  exits; maybe not reachable this way). **The type 6 "cocoons" are doors into side rooms** (field state 6,
+  0x1E48F0: the object's room into the pending side room 0x8788DA; walk or warp onto one); the objects tagged
+  0xFF00-0xFF03 (+0x50 the room) belong to rooms 0-3. Room contents: type 2 at (0, -0.47) a Kalma that talks and
+  fights (stage 6 room 1 "KALMA-MAN, STRONG": a Sembone cocoon; stage 1 room 1 "FEEL MY RAGE!": a Magender cocoon,
+  "Take it to the Room of Life!"), type 5 at (0.27, -0.16) a pickup (+0x54 not the item table's index: stage 7
+  room 2's 7 is "Mel's Elixir 7"), type 1 at (0, 0) a use object. Beating stage 7's flagged Kalma (type 3,
+  +0x14 0x3000101 -> 0x3000001; Cross with Up only, then Cross every 60: Left/Right/Down during a battle recall the
+  beasts, "No Divine Beasts") turns room 2's pickup and the type 22 at (3.19, 5.82) to 0x...101. No crystal found
+  yet: no "Crystal" text in any battle or pickup. The items' table is at 0x52C768 (0x4C bytes each; Green, Blue,
+  Red, Yellow Crystal at 6-9); where the game keeps what you own is not found. Next: find the code that grants a
+  crystal (or the gate's test) statically rather than by more trial.
+- **Solved: the Dark Water dungeon, from the code** (2026-12-02). Items: record `0x5235F0 + id * 0x4C` (0x19C110;
+  name at +0, flags at +0x18), Green/Blue/Red/Yellow Crystal ids 496-499 (0x1F0-0x1F3); 0x19E800(id, n) adds
+  ("picked up": 0x204A4C), flag 4 puts it in the key items (0x19CAA0 case 2: index 0x19DA30(id), count at
+  0x895DFC + 4 * index; the Blue Crystal is key item 7, 0x895E18). The overlay scripts that pass 0x1F1 to the
+  executor: m2esB303 / B304, scenes 188 / 189 (op 0x98(0x1F1, 1) = give item, op 0xD9 its message). **Each dark
+  level has event scenes besides the plain forest scene 5** (the level's scene comes from the exit taken):
+  Water's are 187-194 (B302 stage 2, B303/B304 the Terminus, B305 level 2's gate, B306 Dry Riverbed, B306B, B308,
+  B310 the end); Wind/Earth/Fire's likely 195-202 (B321-B331), 203-209 (B332-B341), 210- (B342-). `--scene 5
+  --forest-stage N` skips them, which is why no crystal appeared. Their script is talk 0x8D (141), the automatic
+  "scene start" talk (0x1E5DE0 sets scene + 0x8A6 to 0x8D when the scene is not done); a teleport does not start
+  it, so `--poke 0x1e2d654,0x8d0000,F` (talk id 0x8D into scene 0x1E2CDB0 + 0x8A6) does. Tool:
+  build/scratch/scriptcalls.py DUMP START END lists a loaded script's command calls with their constant arguments
+  (op 0x1C a battle: group, kind; op 0xA3 the battle's result; op 0x17/0xA5 phases; 0x98 give item).
+  Route played: `--scene 188 --forest-stage 7` + the poke: battle with group 223 (1040 HP), Nico "What's this?
+  Doesn't look like a keyspore", "Blue Crystal picked up." (s733870_r3); `--scene 190 --forest-stage 1` + the poke:
+  "Hey, it opened! That was the key after all." (s744370_r10), a vine bridge beside it (Down and Right from
+  (25.2, 50.6)) to stage 3 Dry Riverbed (s747370_r12); `--scene 191 --forest-stage 3` + the poke: Cure's soul
+  ("Will... play... with... forever...?"), the boss battle (group 59, kind 24, 1695 HP), "We ARE friends!", ->
+  **chapter 21**, scene 194 (B310): "The Orb has its light back... Cure's feelings", then the Jade Throne Room
+  (scene 182, s763570_v194). Room Kalmas (type 2, talk id 0xA2) give cocoons for the Room of Life.
+- **The other three dark dungeons** (2026-12-02), each the same way (build/scratch/event.sh NAME STATE FRAME SCENE
+  STAGE LEN: `--scene SCENE --forest-stage STAGE`, then the talk poke and Cross every 60 frames). Teleports do not
+  start from the hub disc: from the hub, Down off the disc, `--warp 3.69,1.23` and Cross reach the Entrance (scene
+  162; or the Room of Life, then `--scene 162`), where they work. Event scenes by dungeon (found by loading
+  195-214 and listing their scripts with scriptcalls.py: op 0x1C battles, op 0x98 the crystal):
+  Fire ("Hellfire", "St. Elmo's Fire"): 196 B322 crystal (stage 7, "Hellfire End", group 222, 1178 HP: "Red
+  Crystal picked up."), 198 B324 gate (stage 0: "Hey, it opened!"), 199 B325 boss (stage 3: Wu, "Just what IS
+  strength?", 1600 HP), -> **chapter 22** "So the Fire Forest's unsealed." Wind ("Whirlwind"): 204 B333 crystal
+  (stage 7, "End of Typhoon", 1178 HP: "Yellow Crystal picked up."), 205 B334 gate (stage 0: "Cool, it opened!"),
+  206 B335 boss (stage 3: Dr. Gil, jealous of the Chosen One; the Mark of Wind) -> **chapter 23**. Earth
+  ("Wilderness", "Desolate Field"): 210 B342 crystal (stage 7, 1317 HP: "Green Crystal picked up."), 212 B344 gate
+  (stage 2), 213 B345 boss (stage 3: Cocona of the Sweet Knights, 1789 HP; the Mark of Earth): "All of the Orbs got
+  their color back... you're gonna be the real Chosen One" -> **chapter 25** (scene 173, then the hub, scene 57;
+  s880370_z1). Scenes 201 (B329) and 208 (B339) loaded at stage 0 stall ("no game frame ended"): not needed here,
+  not looked at yet.
+- A run with all the debug trace overrides registered (the scene-step, talk-id, turn and script watches) ended in
+  "terminate called after throwing an instance of 'bozo::ee::StopGuest'" during a voice line (op 0xCB), with or
+  without their trace variable: they call the game's code from C++. They are now installed only when
+  JC2_TRACE_SCRIPT / JC2_TRACE_TURN is set; the same stretch then plays through.
