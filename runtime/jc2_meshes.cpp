@@ -2211,7 +2211,7 @@ namespace jc2
             const bool native =
                 known && batchSize &&
                 (mode == 2u || mode == 4u || mode == 8u || mode == 0x10u || mode == 0x20u || mode == 0x40u ||
-                 mode == 0x80u || mode == 0x400u || mode == 0x1000u);
+                 mode == 0x80u || mode == 0x400u || mode == 0x800u || mode == 0x1000u || mode == 0x2000u);
             auto notDrawn = [&](const char *why) {
                 static std::set<uint64_t> seen;
                 if (seen.size() < 64 && seen.insert(uint64_t(mode) << 32 | caller).second)
@@ -2319,6 +2319,9 @@ namespace jc2
             }
             if (m.textured)
                 m.tex0 = draw.texture->key;
+            // Path 0xF48 (mode 0x2000) writes a constant depth (1.6e7, FTOI4) for its sprites: always in front.
+            if (mode == 0x2000u)
+                m.depthTest = false;
 
             Mat world{};
             world.m[0] = world.m[5] = world.m[10] = scale, world.m[15] = 1.0f;
@@ -2364,13 +2367,14 @@ namespace jc2
                     }
                 }
             }
-            else if (mode == 0x20u || mode == 0x10u)
+            else if (mode == 0x20u || mode == 0x10u || mode == 0x2000u)
             {
                 // Path 0x1240: per element (x, y, z, size), colour, (cos, sin); a camera-facing quad, p -+ a s -+ b s
                 // with a = VU 28 (the view's y row, negated), b = VU 27 x a (VU 27: its z row), turned on screen about
                 // its centre by the angle (in the field: y stretched by 2.14393 for the turn, then back); ST as path
                 // 0x1630; dropped whole when a corner is outside the clip volume. Path 0xC50 (mode 0x10): the same
-                // quad from (x, y, z, size), colour, not turned.
+                // quad from (x, y, z, size), colour, not turned. Path 0xF48 (mode 0x2000): the same quad, its depth a
+                // constant (in front: see the material above); the town's and the forests' glows, additive.
                 const bool turned = mode == 0x20u;
                 const uint32_t stride = turned ? 48u : 32u;
                 const float az[3] = {view4.m[2], view4.m[6], view4.m[10]};
@@ -2453,11 +2457,13 @@ namespace jc2
                         draw.vertices.insert(draw.vertices.end(), {out[0], out[1], out[2]});
                 }
             }
-            else if (mode == 0x80u)
+            else if (mode == 0x80u || mode == 0x800u)
             {
                 // Path 0x1C30: per element colour, a direction t, (x, y, z, width); a ribbon, two vertices an element:
                 // p + d with ST (u0, v0), p - d with (u1, v0), d = (VU 27 x t) width (VU 27: the view's z row); one
-                // strip a batch, a vertex outside the clip volume closing no triangle.
+                // strip a batch, a vertex outside the clip volume closing no triangle. Path 0x1E48 (mode 0x800): the
+                // same ribbon with d = t width as given (fixed in the world, not turned to the camera).
+                const bool facing = mode == 0x80u;
                 const float az[3] = {view4.m[2], view4.m[6], view4.m[10]};
                 for (uint32_t first = 0; first < count; first += batchSize)
                 {
@@ -2471,8 +2477,9 @@ namespace jc2
                         const uint32_t col = colourAt(q);
                         const float t[3] = {rf(ram, q + 16), rf(ram, q + 20), rf(ram, q + 24)};
                         const float p[3] = {rf(ram, q + 32), rf(ram, q + 36), rf(ram, q + 40)}, w = rf(ram, q + 44);
-                        const float d[3] = {(az[1] * t[2] - az[2] * t[1]) * w, (az[2] * t[0] - az[0] * t[2]) * w,
-                                            (az[0] * t[1] - az[1] * t[0]) * w};
+                        const float d[3] = {facing ? (az[1] * t[2] - az[2] * t[1]) * w : t[0] * w,
+                                            facing ? (az[2] * t[0] - az[0] * t[2]) * w : t[1] * w,
+                                            facing ? (az[0] * t[1] - az[1] * t[0]) * w : t[2] * w};
                         for (int side = 0; side < 2; ++side, ++k)
                         {
                             const float sgn = side ? -1.0f : 1.0f;

@@ -821,6 +821,16 @@ options that set it (`runtime/jc2_debug.cpp`), to reach later content without pl
 - The JC2 save states (before 2026-11-24) needed the engine to read four older section layouts: pad (libpad2 sockets),
   mpeg (`inputEnded`), sif (the IOP's software registers) and the 989SND section (absent).
 
+- Program D modes 0x2000 and 0x800 (2026-12-03; the last two the playthrough's logs listed as not translated). The
+  microcode (MPG chunks of the packet 0x4DFF50: 0x4DFF60:0x0:256, 0x4E0768:0x100:256, 0x4E0F70:0x200:256,
+  0x4E1778:0x300:256, 0x4E1F80:0x400:120; build/bozo/analysis3/vudis.py) dispatches on VU 53.x at 0x37: mode
+  0x2000 -> 0x1E9 (path 0xF48), 0x800 -> 0x3C9 (path 0x1E48). Path 0xF48 is path 0xC50's camera-facing quad
+  (mode 0x10: (x, y, z, size), colour) with a constant depth (1.6e7 by FTOI4): **Nico's glow** in towns and hub
+  rooms (caller 0x422A9C, additive ALPHA 0x48; mode 0x10 from the same caller in the forests), missing until now.
+  Path 0x1E48 is path 0x1C30's ribbon (mode 0x80: colour, t, (x, y, z, width)) with d = t width as given, not
+  turned to the camera: from 0x43B88C, 20 elements, vertex alpha 0 to 2 (a faint trail; seen in the Wind
+  Forest's guardian event, s257690_k007_done + build/scratch/gu.pad). Both drawn natively (runtime/jc2_meshes.cpp).
+
 ## Heat haze, VU1 program E (2026-11-24)
 
 The Fire Forest's stages 8 to 11 ("Firewalking") set the effects task's bit 0x100, whose routine 0x1FCF30 drives the

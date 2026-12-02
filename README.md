@@ -45,7 +45,7 @@ effects are still being ported, one draw family at a time. Windows comes first, 
 | Story: Lilith's Lair, the last battles and the ending credits | ✅ |
 | Sound streams (voice lines, cut-scene audio) ending through the SPU2 interrupt, as on a PS2 | ✅ |
 | Animated IPU textures decoded natively (D001's water) | ✅ |
-| Forest and town effects (VU1 program D: water, rain, spores, fireflies, dust, motes; program E: the Fire Forest's heat haze) | 🔧 |
+| Forest and town effects (VU1 program D: water, rain, spores, fireflies, dust, motes, Nico's glow and trail; program E: the Fire Forest's heat haze; the Wind Forest's light spots still opt-in) | 🔧 |
 | Debug teleport (`--scene`, `--warp`), battle launcher (`--battle`, `--battle-group`), story state (`--chapter`, `--subarea`...), `--win-battles` | ✅ |
 | Memory card saves (save at the hub, Continue from the title) | ✅ |
 | Linux build | ⏳ |
