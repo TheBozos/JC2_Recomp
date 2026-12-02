@@ -1187,3 +1187,32 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   the gate."), "Wind Orb picked up.", the king ("the preparations for the Kalma summoning are complete"), talks with
   Nico, the fairy and the master ("The enemy you fight from now on is yourself."), and the Throne Room at **chapter
   14** (scene 74) beside the Kaya Gate ("sealed by the Nagi Way of Divine Beasts"; s661010_w15d).
+- Chapter 14: Cross on the Kaya Gate's disc only repeats its lines (Levant stays on the disc in state 0x2 until Left
+  and Down walk him off; s664010_k14b). The king: "How about it? Are you ready now?" ("Of course!" is the first
+  answer: an Up there picks "Wait a sec"). "Let the Dark Summoning begin!": a battle with the Kalma (1544 HP, won by
+  the cheat), Levant freed ("I trapped him..."), then gone "to end it... with Elrihm", and Mahbu, bringer of light:
+  Levant waits in the Forest of Darkness for the Black Cocoon, Lilith, to hatch; go there through the Kaya Gate and
+  release the 4 hearts closed in the Orbs. **Chapter 17** (scene 77).
+- **Fixed: the run stopped after Mahbu's last line** (frame 677,792 from s664010_k14b: "no game frame ended for 600
+  fields", the main thread at 0x492878). 0x492850 waits, without ending a frame, until both stream channels are quiet:
+  `while (0x41D640(&0x89DD40, 0) || 0x41D640(&0x89DD40, 1))`, the word at 0x89DD40 + 0x2BC + 0x40 * channel. The EE
+  sets it (0x2363C0 sends IOP command 0x308 and sets 1, or 2 when it starts at once) and the IOP's reports clear it,
+  through the EE server handler 0x234A60 (0x400 playing, 0x401 stopped, 0x402 ended, 0x403 / 0x404 data wanted,
+  0x405 error). M2SOUND's IOP side: one stream block per channel (0xB7BF8, 0xB7C9C, 0xA4 bytes; +0x14 wake reason,
+  +0x18 mode, +0x44 its buffer record) and a thread (0xB610C) by mode: 1 preload, 2 start (IRQ address set, voice
+  on, IRQ enabled, 0x400), 3 stop (0x401), 4 playing. In mode 4 it acts only when the SPU2 IRQ wakes it: the
+  handler 0xB5D90 (registered with sceSdSetSpu2IntrHandler at the stream's creation, at boot) sets wake 3 for the
+  core's block; the thread then asks for data (0x404 / 0x403), sets the next IRQ address (0xB5158: at the data's
+  last 16 bytes once all is sent) or reports the end (0x402). **Cause:** our save states had lost that handler.
+  They come from a chain started before BozoEngine had the SPU2 interrupt (3b79730): loading such a state leaves
+  libsd's handler empty (engine: `withOlderLayout`), and every state saved since carries the empty handler. So each
+  stream's first IRQ went nowhere and no stream ever ended by itself. The voice lines got through because the game
+  stops them (0x30A → 0x401). The Water Forest boss level's stream on channel 1 (frame ~368,300, chapter 10) is one
+  the game lets end: it stayed in mode 4 and the EE at 2 from then on, until the wait at chapter 17. A fresh boot
+  registers the handler and is not affected. **Repair** (build/scratch): `fix_spu2.py` writes M2SOUND's handler
+  {0xB5D90, 0, gp 0xBFA90} into the empty field (after the two transfer handlers {0xB5D04, 0, 0xBFA90}). That was
+  495 states; the 15 oldest (chapters 3 to 5, s2000 to s26200) have the old layout, with no field to patch.
+  `end_stream1.py` then ends the hung stream as the thread's end path would: IOP stream 1's wake reason and mode 0,
+  its buffer record cleared (0xB39E0), EE channel 1 state 0 (42 states, from the Water Forest boss level on). With
+  that, s664010_k14b plays past Mahbu into the anime cut. Save state layout: EE RAM at offset 0x34; IOP RAM found by
+  M2SOUND's image (its bytes at 0xB6C80).
