@@ -19,6 +19,7 @@
 // ends back where it started. Asked only in mode 2 with no mode change pending.
 #include "bozo/port.h"
 #include "jc2_functions.h"
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <cstdint>
@@ -26,6 +27,7 @@
 #include <cstring>
 #include <functional>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 #ifdef JC2_WITH_WINDOW
@@ -562,6 +564,20 @@ namespace jc2
         const bool battle = scene >= 0x100000u && scene < 0x2000000u - 8 && startBattle(ram, scene);
         const uint32_t party = battle ? r32(ram, kEnemyGroup) : 0;
         rt->functions.generated(kSceneStep)(ram, ctx, rt);
+        // JC2_TRACE_SCENE=<from frame>: the scene's state (+6: 1 script running, 3 waiting for its loads), its script
+        // step (+8) and call index (+0xA), and the step's result, each time one of them changes.
+        static const char *traceScene = std::getenv("JC2_TRACE_SCENE");
+        if (traceScene && scene >= 0x100000u && scene < 0x2000000u - 8 &&
+            g_frame.load() >= std::strtoull(traceScene, nullptr, 0))
+        {
+            static std::array<uint32_t, 5> last{};
+            const std::array<uint32_t, 5> now{scene, uint32_t(r16(ram, scene + 6)), uint32_t(r16(ram, scene + 8)),
+                                              uint32_t(r16(ram, scene + 0xA)), ctx->r[2].uw[0]};
+            if (now != last)
+                std::printf("[jc2:scene] frame %llu: scene 0x%x state %u step %u call %u -> %u\n",
+                            (unsigned long long)g_frame.load(), now[0], now[1], now[2], now[3], now[4]);
+            last = now;
+        }
         if (battle)
         {
             ctx->r[2].ud[0] = kModeBattle; // the scene leaves into a battle
@@ -610,8 +626,141 @@ namespace jc2
         rt->functions.generated(kSceneExit)(ram, ctx, rt);
     }
 
+    // JC2_TRACE_SCRIPT=1: the event scripts' commands. A script (a code overlay run every frame) is a sequence of calls
+    // to 0x1EB5D0(scene, opcode, args...) (most commands), 0x1F3390 and 0x1F4B20, each returning 0 while its command is
+    // not done (the script stops there and runs again next frame). Each distinct (function, opcode, a2, a3, result,
+    // caller) is logged once with its frame: the command a stuck scene waits on is the last one logged, returning 0.
+    const bool traceScript = std::getenv("JC2_TRACE_SCRIPT") != nullptr;
+    uint32_t g_scriptScene = 0; // the event scene the executor last ran a command for
+    template <uint32_t Address> void scriptCommand(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+    {
+        const uint32_t a0 = ctx->r[4].uw[0], a1 = ctx->r[5].uw[0], a2 = ctx->r[6].uw[0], a3 = ctx->r[7].uw[0],
+                       ra = ctx->r[31].uw[0];
+        // Every 60 frames, the executor's script state (scene + 0x8A0: +6, +8 the step reached, +0xA the call index)
+        // as a call is made, and the call (the result printed below is not reliable: the jump table leaves early).
+        if (traceScript && Address == 0x1EB5D0u && a0 >= 0x100000u && a0 < 0x2000000u)
+        {
+            g_scriptScene = a0;
+            {
+                // The game's pad record (*0x6C4898: +0 held, +8 newly pressed...), each time it changes.
+                static uint32_t lastPad[4] = {};
+                uint32_t pad[4] = {}, record;
+                std::memcpy(&record, ram + 0x6C4898u, 4);
+                if (record >= 0x100000u && record < 0x2000000u)
+                    std::memcpy(pad, ram + record, sizeof(pad));
+                if (std::memcmp(pad, lastPad, sizeof(pad)) != 0)
+                    std::printf("[jc2:script] frame %llu: pad %x %x %x %x\n",
+                                (unsigned long long)bozo::port::vblankCount(rt), pad[0], pad[1], pad[2], pad[3]);
+                std::memcpy(lastPad, pad, sizeof(pad));
+            }
+            static unsigned long long lastFrame = 0;
+            const unsigned long long frame = bozo::port::vblankCount(rt);
+            // The script's phase (op 0x17 sets it, op 0xA5 tests it): the byte at 0x87ADC0 + its id (scene +
+            // 0x8A6), and the choice cursor word 0x879FAC, each time either changes.
+            {
+                static int lastPhase = -1000;
+                static uint32_t lastCursor = ~0u;
+                int16_t id;
+                std::memcpy(&id, ram + a0 + 0x8A6, 2);
+                const int phase = id >= 0 && id < 0xAC ? int(int8_t(ram[0x87ADC0u + id])) : -999;
+                uint32_t cursor;
+                std::memcpy(&cursor, ram + 0x879FACu, 4);
+                // And the scene's event record (scene + 0x280, copied to 0x89B010 each step: +4 the field state, +0xC
+                // the target) each time it changes.
+                static uint32_t lastRecord[5] = {};
+                uint32_t record[5];
+                std::memcpy(record, ram + 0x89B010u, sizeof(record));
+                if (std::memcmp(record, lastRecord, sizeof(record)) != 0)
+                    std::printf("[jc2:script] frame %llu: context 0x89B010: %x %x %x %x %x (op 0x%x from 0x%x)\n", frame,
+                                record[0], record[1], record[2], record[3], record[4], a1, ra);
+                std::memcpy(lastRecord, record, sizeof(record));
+                if (phase != lastPhase || cursor != lastCursor)
+                    std::printf("[jc2:script] frame %llu: script %d phase %d, cursor word %u (op 0x%x from 0x%x)\n",
+                                frame, id, phase, cursor, a1, ra);
+                lastPhase = phase;
+                lastCursor = cursor;
+            }
+            if (frame >= lastFrame + 60)
+            {
+                lastFrame = frame;
+                int16_t s[3];
+                std::memcpy(s, ram + a0 + 0x8A6, 6);
+                std::printf("[jc2:script] frame %llu: scene 0x%x state %d step %d call %d, calling op 0x%x(0x%x, 0x%x) "
+                            "from 0x%x\n", frame, a0, s[0], s[1], s[2], a1, a2, a3, ra);
+            }
+        }
+        rt->functions.generated(Address)(ram, ctx, rt);
+        if (!traceScript)
+            return;
+        static std::mutex lock;
+        static std::set<std::array<uint32_t, 6>> seen;
+        const std::array<uint32_t, 6> key{Address, a1, a2, a3, ctx->r[2].uw[0], ra};
+        std::lock_guard<std::mutex> guard(lock);
+        if (seen.insert(key).second)
+            std::printf("[jc2:script] frame %llu: 0x%x(op 0x%x, 0x%x, 0x%x) from 0x%x -> 0x%x\n",
+                        (unsigned long long)bozo::port::vblankCount(rt), Address, a1, a2, a3, ra, ctx->r[2].uw[0]);
+    }
+
+    // JC2_TRACE_TURN=<from frame>: the object turn behind event command 0x1F (0x201250(id, target, mode, angle) ->
+    // 0x203580 -> 0x2031F0 step): arguments, results and the mover's frame counter (+0xC), 40 calls from that frame.
+    template <uint32_t Address> void traceTurn(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+    {
+        static const char *env = std::getenv("JC2_TRACE_TURN");
+        static const unsigned long long from = env ? std::strtoull(env, nullptr, 0) : 0;
+        static unsigned n = 0;
+        const uint32_t a0 = ctx->r[4].uw[0], a1 = ctx->r[5].uw[0], a2 = ctx->r[6].uw[0], a3 = ctx->r[7].uw[0],
+                       t0 = ctx->r[8].uw[0], ra = ctx->r[31].uw[0];
+        rt->functions.generated(Address)(ram, ctx, rt);
+        if (env && bozo::port::vblankCount(rt) >= from && n++ < 40)
+        {
+            uint32_t c = 0;
+            if (a0 >= 0x100000u && a0 < 0x2000000u)
+                std::memcpy(&c, ram + a0 + 0xC, 4);
+            std::printf("[jc2:turn] frame %llu: 0x%x(0x%x, 0x%x, 0x%x, 0x%x, 0x%x) from 0x%x -> 0x%x; a0+0xC %u\n",
+                        (unsigned long long)bozo::port::vblankCount(rt), Address, a0, a1, a2, a3, t0, ra,
+                        ctx->r[2].uw[0], c);
+        }
+    }
+
+    // JC2_TRACE_SCRIPT: which per-frame call changes the talk id (the event scene's script record + 6, scene + 0x8A6;
+    // the scene is the last one the executor saw). Each change across one of these calls is logged with the call.
+    template <uint32_t Address> void watchTalk(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+    {
+        if (Address == 0x1E7D80u && ctx->r[4].uw[0] >= 0x100000u && ctx->r[4].uw[0] < 0x1FF0000u)
+            g_scriptScene = ctx->r[4].uw[0]; // the field scene step's argument is the scene
+        const uint32_t scene = g_scriptScene;
+        int16_t before = 0, after = 0;
+        if (scene)
+            std::memcpy(&before, ram + scene + 0x8A6, 2);
+        const uint32_t a0 = ctx->r[4].uw[0];
+        rt->functions.generated(Address)(ram, ctx, rt);
+        if (scene)
+            std::memcpy(&after, ram + scene + 0x8A6, 2);
+        if (traceScript && before != after)
+            std::printf("[jc2:script] frame %llu: talk id %d -> %d across 0x%x(0x%x)\n",
+                        (unsigned long long)bozo::port::vblankCount(rt), before, after, Address, a0);
+    }
+
     void installDebugOverrides(bozo::port::Registry &r)
     {
+        r.registerFunction(0x1E7D80u, watchTalk<0x1E7D80u>);
+        r.registerFunction(0x1AE480u, watchTalk<0x1AE480u>);
+        r.registerFunction(0x1B2230u, watchTalk<0x1B2230u>);
+        r.registerFunction(0x1D9D30u, watchTalk<0x1D9D30u>);
+        r.registerFunction(0x1E4220u, watchTalk<0x1E4220u>);
+        r.registerFunction(0x1E5DE0u, watchTalk<0x1E5DE0u>);
+        r.registerFunction(0x1E70B0u, watchTalk<0x1E70B0u>);
+        r.registerFunction(0x1F4220u, watchTalk<0x1F4220u>);
+        r.registerFunction(0x1F5540u, watchTalk<0x1F5540u>);
+        r.registerFunction(0x201250u, traceTurn<0x201250u>);
+        r.registerFunction(0x203580u, traceTurn<0x203580u>);
+        r.registerFunction(0x2031F0u, traceTurn<0x2031F0u>);
+        r.registerFunction(0x178290u, traceTurn<0x178290u>);
+        r.registerFunction(0x1EB5D0u, scriptCommand<0x1EB5D0u>);
+        r.registerFunction(0x1F3390u, scriptCommand<0x1F3390u>);
+        r.registerFunction(0x1F4B20u, scriptCommand<0x1F4B20u>);
+        r.registerFunction(0x1F2390u, scriptCommand<0x1F2390u>); // the second executor (op 0x77 starts a talk)
+        r.registerFunction(0x1D7800u, scriptCommand<0x1D7800u>); // an object activated (a talk trigger)
         r.registerFunction(kSceneStep, sceneStep);
         r.registerFunction(kFieldTask, fieldTask);
         r.registerFunction(kEnemySetup, enemySetup);

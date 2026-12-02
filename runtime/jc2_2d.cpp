@@ -29,6 +29,7 @@ namespace jc2
 {
     namespace
     {
+        uint64_t g_textFrame = 1; // 2D frames flushed (JC2_TRACE_TEXT: a string not drawn in the last one is new)
         constexpr uint32_t kDrawPicture = 0x00161D50u;
         constexpr uint32_t kResourceList = 0x006C47D4u;
         constexpr float kOriginX = 2048.0f - 320.0f, kOriginY = 2048.0f - 224.0f;
@@ -404,12 +405,16 @@ namespace jc2
                     break;
                 str += c;
             }
-            // JC2_TRACE_TEXT=1: each string drawn, once until another is (what a box shows, or would).
+            // JC2_TRACE_TEXT=1: each string drawn, again each time it comes back after a frame without it (what a box
+            // shows, or would; a line said twice is logged twice).
             static const bool traceText = std::getenv("JC2_TRACE_TEXT") != nullptr;
             if (traceText)
             {
-                static std::set<std::string> seen;
-                if (seen.insert(str).second)
+                static std::map<std::string, uint64_t> lastDrawn; // the 2D frame it was last drawn in
+                uint64_t &last = lastDrawn[str];
+                const bool shown = last != 0 && last + 1 >= g_textFrame;
+                last = g_textFrame;
+                if (!shown)
                     std::printf("[jc2:text] slot %u at (%d, %d): \"%s\"\n", slot, int32_t(r32(ram, text + 0x44)),
                                 int32_t(r32(ram, text + 0x48)), str.c_str());
             }
@@ -567,6 +572,7 @@ namespace jc2
     // The frame's pictures to the renderer: far layers first (a larger layer is farther), then in submission order.
     void flush2D()
     {
+        ++g_textFrame;
         std::stable_sort(quads.begin(), quads.end(), [](const Quad &a, const Quad &b) {
             return std::tie(b.layer, a.serial) < std::tie(a.layer, b.serial);
         });

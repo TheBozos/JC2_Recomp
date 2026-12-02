@@ -1216,3 +1216,32 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   its buffer record cleared (0xB39E0), EE channel 1 state 0 (42 states, from the Water Forest boss level on). With
   that, s664010_k14b plays past Mahbu into the anime cut. Save state layout: EE RAM at offset 0x34; IOP RAM found by
   M2SOUND's image (its bytes at 0xB6C80).
+- **Fixed: the anime cut after Mahbu never closed** (black screen from ~682,000, saves waiting on "a movie is
+  playing"). The movie itself ends (sceMpegIsEnd 1 at vblank 680,299, the player's flags 0x81F, its picture queue
+  empty); the story's movie update 0x20E870 (current movie at gp - 0x7390, its state +0x1C) then waits in state 2
+  (0x20EAB4) for `sceMpegIsRefBuffEmpty` (0x118118, libmpeg's own code: mp->sys(+0x40)->[+4] == 0) before state 3
+  / 4 and the close (0x492A00 -> 0x20E470 -> sceMpegDelete). With BozoEngine's decoder nothing keeps that word of the
+  work area, so the answer was whatever the memory held: 0x1349CA0 here (earlier movies found a 0). Now an override
+  (runtime/jc2_draw.cpp) answers it with sceMpegIsEnd: the reference pictures are all out once the stream has ended
+  and every picture was delivered. **Chapter 18** follows (scene 155, B002, the Throne Room): the King on Elrihm's
+  test ("you guys are failures"), then his question menu (the menu's labels in slot 0).
+- **The King's question menu (chapter 18) was not a bug: the pad script talked to him again.** Scene 155 (B002,
+  "Kikinak & Co.") is a talk with the King (id 0x43). Each talk is a script phase: op 0x17 n sets it (the byte at
+  0x87ADC0 + talk id), op 0xA5 n tests it, op 0x15 n ends the talk (talk id, scene + 0x8A6, to 0; n the phase of
+  the next talk). Phase 4 is the speech, 0xA the menu (What's the God of the Forest? / Who is Lilith? / How does
+  Levant feel? / Gotta get going; three Downs and Cross reach the last), 9 "I gotta get going... find the
+  Lilith-nest", which ends the talk with phase 2 ("You must never waver against Darkness. Can I explain
+  anything?", then the menu) for the next one. The talk came back 4 frames after it ended because the field step
+  0x1E4220, in state 2 (at a talk spot: 0x1E44A0, range 0x1DC790, then 0x1E4B90), starts a kind 1 talk on Cross
+  newly pressed (0x17B4E0(0x40): the pad record *0x6C4898, +0 held, +8 newly pressed) and the script's next Cross
+  arrived then. Stopping the Crosses after the farewell (build/scratch/c19a.pad, s691510_c19a) leaves Kahu free.
+  Leaving the room: the hub table (0x5A90F0, chapter 18) gives the Throne Room as scene 161 (B006); `--scene 161`
+  plays Nico's "Well, we got the key... by pressing the button as usual?" and the hub menu (s697010_c19h). Then
+  Down off the centre disc, `--warp 3.69,1.23` (the Kaya Gate) and Cross: **the Entrance of Darkness** (scene 162,
+  area 8, sub-area 7; "Ewww. What's that smell?", "we gotta find that Lilith-nest thingy"; s699010_c19i).
+  Note on frames: the pad script counts game frames, which trailed the vblank count by ~116 here (traces print
+  vblanks). Tools: `JC2_TRACE_SCRIPT=1` logs each distinct event command (0x1EB5D0, 0x1F3390, 0x1F4B20, 0x1F2390),
+  the phase, the talk-id changes across the field step and the pad record (the logged results of a command are not
+  reliable: the jump table leaves the function early); `JC2_TRACE_TEXT` logs a line again each time it comes back.
+  Field scenes (kind 1) run their script from 0x1E7D80, not 0x1E7B90. In Kikinak & Co. Cross on the centre disc
+  after a `--warp` there opened no menu (the warp skips the disc's arrival state); `--scene` was the way out.

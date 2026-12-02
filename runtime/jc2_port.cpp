@@ -199,8 +199,10 @@ namespace jc2
         static unsigned n = 0;
         static const bool trace = std::getenv("JC2_TRACE_MPEG") != nullptr;
         const uint32_t a0 = ctx->r[4].uw[0], a1 = ctx->r[5].uw[0], a2 = ctx->r[6].uw[0], ra = ctx->r[31].uw[0];
+        // JC2_TRACE_MPEG=N above 1: every call from vblank N on.
+        static const unsigned long long from = trace ? std::strtoull(std::getenv("JC2_TRACE_MPEG"), nullptr, 0) : 0;
         bozo::port::callLibrary(rt, ctx, Address);
-        if (trace && n++ < 6)
+        if (trace && (from > 1 ? bozo::port::vblankCount(rt) >= from : n++ < 6))
             std::printf("[jc2:lib] 0x%x(0x%x, 0x%x, 0x%x) from 0x%x -> 0x%x (vblank %llu)\n", Address, a0, a1, a2, ra,
                         ctx->r[2].uw[0], (unsigned long long)bozo::port::vblankCount(rt));
         ctx->pc = ra;

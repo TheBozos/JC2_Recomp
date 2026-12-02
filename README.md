@@ -26,9 +26,9 @@ Not an emulator: the game's own MIPS R5900 code, rebuilt as a native program on 
 
 **Bring-up, playable far into the story.** The port builds on [BozoEngine](https://github.com/TheBozos/BozoEngine),
 The Bozos' own toolchain: the game's calls are answered by native libraries and JC2's own port code, with no GIF packet,
-no GS state machine and no IOP in between. The story plays from the intro to **chapter 17**: the hub, the Arena, the
-four Forests with their bosses and Orbs, Kalma's Dark Summoning and the anime cut that follows, all drawn natively from
-the game's own data. Some effects are still being ported, one draw family at a time. Windows comes first, then Linux.
+no GS state machine and no IOP in between. The story plays from the intro to **chapter 18**: the hub, the Arena, the
+four Forests with their bosses and Orbs, Kalma's Dark Summoning, the anime cut that follows and the first steps into the
+Forest of Darkness, all drawn natively from the game's own data. Some effects are still being ported, one draw family at a time. Windows comes first, then Linux.
 
 | Milestone | |
 |---|:---:|
@@ -38,8 +38,8 @@ the game's own data. Some effects are still being ported, one draw family at a t
 | Movies, title screen, main menu | ✅ |
 | New game: opening movie, first scenes and dialogue, the Jade Throne Room, the forests | ✅ |
 | Battles drawn (stage, monsters, effects) | ✅ |
-| Story: the Water, Earth, Fire and Wind Forests and their Orbs, up to chapter 17 (the Kaya Gate) | ✅ |
-| Story: the Forest of Darkness and the ending | ⏳ |
+| Story: the Water, Earth, Fire and Wind Forests and their Orbs, the Dark Summoning, through the Kaya Gate (chapter 18) | ✅ |
+| Story: the Forest of Darkness (entered) and the ending | 🔧 |
 | Sound streams (voice lines, cut-scene audio) ending through the SPU2 interrupt, as on a PS2 | ✅ |
 | Animated IPU textures decoded natively (D001's water) | ✅ |
 | Forest and town effects (VU1 program D: water, rain, spores, fireflies, dust, motes; program E: the Fire Forest's heat haze) | 🔧 |
@@ -76,11 +76,12 @@ The four Forests and their Orbs, chapters 10 to 14:
 | ![The king after the first Orb](docs/screenshots/first-orb-king.png) | ![A level of the Earth Forest](docs/screenshots/earth-forest.png) | ![The Earth Forest's duel with Cocona](docs/screenshots/earth-forest-duel.png) |
 | ![The Sweet Knights after the duel](docs/screenshots/sweet-knights.png) | ![A level of the Fire Forest](docs/screenshots/fire-forest.png) | ![A level of the Wind Forest](docs/screenshots/wind-forest.png) |
 
-Chapters 14 to 17: the four Orbs in the Throne Room, and the anime cut after the Dark Summoning:
+Chapters 14 to 18: the four Orbs in the Throne Room, the anime cut after the Dark Summoning, and the Entrance of
+Darkness:
 
-| | |
-|---|---|
-| ![Kahu before the four Orbs](docs/screenshots/orbs-throne-room.png) | ![The anime cut of chapter 17](docs/screenshots/chapter17-anime-cut.png) |
+| | | |
+|---|---|---|
+| ![Kahu before the four Orbs](docs/screenshots/orbs-throne-room.png) | ![The anime cut of chapter 17](docs/screenshots/chapter17-anime-cut.png) | ![The Entrance of Darkness](docs/screenshots/entrance-of-darkness.png) |
 
 
 ## Goal

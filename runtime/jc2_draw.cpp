@@ -118,6 +118,20 @@ namespace jc2
             ctx->pc = ctx->r[31].uw[0];
         }
 
+        // sceMpegIsRefBuffEmpty(mp) (0x118118, libmpeg's own code: mp->sys->[+4] == 0). The story's movie update waits
+        // for it after the picture thread ends (0x20EAB4, state 2 to 3) before closing the movie. With BozoEngine's
+        // decoder nothing keeps that word of the work area, so the answer was whatever the memory held (chapter 17's
+        // anime cut found 0x1349CA0 there and never closed). The decoder's reference pictures are all out once the
+        // stream has ended and every picture was delivered: sceMpegIsEnd's answer.
+        constexpr uint32_t kMpegIsRefBuffEmpty = 0x00118118u;
+        constexpr uint32_t kMpegIsEnd = 0x00118108u;
+        void mpegIsRefBuffEmpty(uint8_t *, R5900Context *ctx, Runtime *rt)
+        {
+            const uint32_t ra = ctx->r[31].uw[0];
+            bozo::port::callLibrary(rt, ctx, kMpegIsEnd);
+            ctx->pc = ra;
+        }
+
         // The IPU feeder's work: none (the decoder has the bitstream from the demux). nodata returns, as viBufAddDMA does
         // after queueing its transfers; the video stream callback reports its packet taken.
         void ipuFeederIdle(uint8_t *, R5900Context *ctx, Runtime *)
@@ -218,6 +232,7 @@ namespace jc2
         renderer.beginFrame(screen());
         r.registerFunction(kMovieDisplay, movieDisplay);
         r.registerFunction(kMovieSprite, movieSprite);
+        r.registerFunction(kMpegIsRefBuffEmpty, mpegIsRefBuffEmpty);
         r.registerFunction(kViBufAddDma, ipuFeederIdle);
         r.registerFunction(kViBufStopDma, ipuFeederIdle);
         r.registerFunction(kViBufRestartDma, ipuFeederIdle);
