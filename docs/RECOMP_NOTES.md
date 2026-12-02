@@ -1309,6 +1309,18 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   their color back... you're gonna be the real Chosen One" -> **chapter 25** (scene 173, then the hub, scene 57;
   s880370_z1). Scenes 201 (B329) and 208 (B339) loaded at stage 0 stall ("no game frame ended"): not needed here,
   not looked at yet.
+- **Lilith's Lair and the ending** (2026-12-03). From the chapter 25 hub: Down off the disc, `--warp 3.69,1.23`,
+  Cross: the Entrance of Darkness is now scene 176 (talk spots 0x8D at (-10.5, 1.3), the nest-hole 0x8E at
+  (-10.5, 0.1), 0x8F-0x92 on the four doors). Its scene-start talk (poke 0x8D): "The nest-hole is calling... Let's
+  go, bait", Levant: "Let us offer up our fight to Lilith", "Hey, the entrance is open." Talk 0x8E (poke
+  `0x1e2d654,0x8e0000`; Cross there catches 0x8D, 1.2 away) runs op 0x9E(8), op 0x9F: **Lilith-Nest 1** (scene 8,
+  area 8; s917970_l7). The level loop: stages 0 -> 1 -> 2 -> 6, scene 177, where the field talk starts the last
+  battles at once: the possessed Levant (2006 HP), then the Kalma that held him (2765 HP: "I have taken the
+  Darkness from the soul of this man... Now I... end... And... begin..."), Levant's farewell ("Please seal this
+  Forest of Darkness... as my grave... And... live."), **the ending credits** (a movie), the end-of-story save,
+  "Continue game?" and the post-game: **chapter 27**, scene 264, Kikinak ("So you defeated Levant... What are you
+  going to do now?"; s943140_m1). The whole story has now been played on the port, intro to credits (with the
+  battle cheat, teleports and the talk pokes for the dark levels' event scenes).
 - A run with all the debug trace overrides registered (the scene-step, talk-id, turn and script watches) ended in
   "terminate called after throwing an instance of 'bozo::ee::StopGuest'" during a voice line (op 0xCB), with or
   without their trace variable: they call the game's code from C++. They are now installed only when

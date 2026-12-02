@@ -24,11 +24,12 @@ Not an emulator: the game's own MIPS R5900 code, rebuilt as a native program on 
 
 ## Status
 
-**Bring-up, playable far into the story.** The port builds on [BozoEngine](https://github.com/TheBozos/BozoEngine),
+**Bring-up, the story plays to the end.** The port builds on [BozoEngine](https://github.com/TheBozos/BozoEngine),
 The Bozos' own toolchain: the game's calls are answered by native libraries and JC2's own port code, with no GIF packet,
-no GS state machine and no IOP in between. The story plays from the intro to **chapter 25**: the hub, the Arena, the
-four Forests with their bosses and Orbs, Kalma's Dark Summoning and the anime cut that follows, then the Forest of
-Darkness's four dark dungeons with their crystals, gates and bosses, all drawn natively from the game's own data. Some
+no GS state machine and no IOP in between. The story has been played from the intro **to the ending credits**: the hub, the Arena,
+the four Forests with their bosses and Orbs, Kalma's Dark Summoning and the anime cut that follows, the Forest of
+Darkness's four dark dungeons with their crystals, gates and bosses, then Lilith's Lair, Levant and the ending, all
+drawn natively from the game's own data (played with the debug battle cheat and teleports). Some
 effects are still being ported, one draw family at a time. Windows comes first, then Linux.
 
 | Milestone | |
@@ -41,7 +42,7 @@ effects are still being ported, one draw family at a time. Windows comes first, 
 | Battles drawn (stage, monsters, effects) | ✅ |
 | Story: the Water, Earth, Fire and Wind Forests and their Orbs, the Dark Summoning, through the Kaya Gate (chapter 18) | ✅ |
 | Story: the Forest of Darkness's four dark dungeons (crystals, gates, bosses), to chapter 25 | ✅ |
-| Story: Lilith's Lair and the ending | ⏳ |
+| Story: Lilith's Lair, the last battles and the ending credits | ✅ |
 | Sound streams (voice lines, cut-scene audio) ending through the SPU2 interrupt, as on a PS2 | ✅ |
 | Animated IPU textures decoded natively (D001's water) | ✅ |
 | Forest and town effects (VU1 program D: water, rain, spores, fireflies, dust, motes; program E: the Fire Forest's heat haze) | 🔧 |
@@ -78,13 +79,14 @@ The four Forests and their Orbs, chapters 10 to 14:
 | ![The king after the first Orb](docs/screenshots/first-orb-king.png) | ![A level of the Earth Forest](docs/screenshots/earth-forest.png) | ![The Earth Forest's duel with Cocona](docs/screenshots/earth-forest-duel.png) |
 | ![The Sweet Knights after the duel](docs/screenshots/sweet-knights.png) | ![A level of the Fire Forest](docs/screenshots/fire-forest.png) | ![A level of the Wind Forest](docs/screenshots/wind-forest.png) |
 
-Chapters 14 to 25: the four Orbs in the Throne Room, the anime cut after the Dark Summoning, the Entrance of
-Darkness, and two of the dark dungeons' bosses (Cure's soul in the dark Water forest, Wu in the dark Fire forest):
+Chapters 14 to the end: the four Orbs in the Throne Room, the anime cut after the Dark Summoning, the Entrance of
+Darkness, two of the dark dungeons' bosses (Cure's soul in the dark Water forest, Wu in the dark Fire forest) and the ending
+credits:
 
 | | | |
 |---|---|---|
 | ![Kahu before the four Orbs](docs/screenshots/orbs-throne-room.png) | ![The anime cut of chapter 17](docs/screenshots/chapter17-anime-cut.png) | ![The Entrance of Darkness](docs/screenshots/entrance-of-darkness.png) |
-| ![Cure's soul in the dark Water forest](docs/screenshots/dark-water-cure.png) | ![Wu's battle in the dark Fire forest](docs/screenshots/dark-fire-wu-battle.png) | |
+| ![Cure's soul in the dark Water forest](docs/screenshots/dark-water-cure.png) | ![Wu's battle in the dark Fire forest](docs/screenshots/dark-fire-wu-battle.png) | ![The ending credits](docs/screenshots/ending-credits.png) |
 
 
 ## Goal
