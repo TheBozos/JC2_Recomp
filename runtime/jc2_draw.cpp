@@ -282,6 +282,7 @@ namespace jc2
         void bufferEnd0(uint8_t *ram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t ra = ctx->r[31].uw[0];
+            countCaller(0x300u, ra); // the census: buffer 0's packets by the caller that closes them (768)
             if (ra == 0x002C48A0u || ra == 0x002C4B34u)
             {
                 auto rd = [&](uint32_t a) { uint32_t v; std::memcpy(&v, ram + (a & 0x1FFFFFFu), 4); return v; };
@@ -303,9 +304,14 @@ namespace jc2
         }
         void censusFrameEnd()
         {
-            if (!census || ++censusFrames % 300 != 0)
+            // JC2_DRAW_CENSUS=n lists every n frames (1 or a non-number: every 300).
+            static const uint64_t every = [] {
+                const uint64_t n = std::strtoull(std::getenv("JC2_DRAW_CENSUS") ? std::getenv("JC2_DRAW_CENSUS") : "", nullptr, 10);
+                return n > 1 ? n : 300ull;
+            }();
+            if (!census || ++censusFrames % every != 0)
                 return;
-            std::printf("[jc2:census] frames %llu-%llu: buffer caller calls\n", (unsigned long long)(censusFrames - 299),
+            std::printf("[jc2:census] frames %llu-%llu: buffer caller calls\n", (unsigned long long)(censusFrames - every + 1),
                         (unsigned long long)censusFrames);
             for (const auto &[key, calls] : censusCounts)
                 std::printf("[jc2:census]   %u 0x%06x %llu\n", key.first, key.second, (unsigned long long)calls);

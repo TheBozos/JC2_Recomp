@@ -1072,6 +1072,10 @@ namespace jc2
                         x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
                     }
                 }
+                std::printf("[jc2:draw]   lights %#x:", lightSet);
+                for (int k = 0; k < 16; ++k)
+                    std::printf(" %.2f", rf(ram, lightSet + 0xB0 + 4 * k));
+                std::printf("\n");
                 std::printf("[jc2:draw] %s res %u chain %#x flags %#x prim %#llx alpha %#llx test %#llx colour %.2f %.2f %.2f a %.2f tris %zu "
                             "screen %.0f..%.0f x %.0f..%.0f behind %u%s; texture %s %ux%u, bank %u slot %u index %u, "
                             "uv %.2f..%.2f x %.2f..%.2f\n",
@@ -1454,11 +1458,14 @@ namespace jc2
                 static std::set<uint64_t> seen;
                 const uint64_t sig = uint64_t(flags) << 32 | uint32_t(ram[obj + 4]) << 8 | (r32(ram, obj + 8) ? 1u : 0u) |
                                      (ctx->r[8].uw[0] ? 2u : 0u);
-                if (seen.size() < 64 && seen.insert(sig).second)
+                const char *at = std::getenv("JC2_TRACE_DRAWS");
+                if ((seen.size() < 64 && seen.insert(sig).second) || (at && g_frames == std::strtoull(at, nullptr, 10)))
                     std::printf("[jc2:fx] drawer flags 0x%x blend %u textured %u pass %u count %u record 0x%x tim2 0x%x "
-                                "picture %d caller 0x%x\n",
+                                "picture %d caller 0x%x; record +0x20 %016llx; camera %u %#x obj %#x records %#x\n",
                                 flags, ram[obj + 4], r32(ram, obj + 8), ctx->r[8].uw[0], r32(ram, obj + 0x34),
-                                ctx->r[5].uw[0], ctx->r[6].uw[0], static_cast<int32_t>(ctx->r[9].uw[0]), ctx->r[31].uw[0]);
+                                ctx->r[5].uw[0], ctx->r[6].uw[0], static_cast<int32_t>(ctx->r[9].uw[0]), ctx->r[31].uw[0],
+                                (unsigned long long)r64(ram, ctx->r[5].uw[0] + 0x20u), ctx->r[7].uw[0],
+                                r32(ram, 0x006CC5F4u + 4u * (ctx->r[7].uw[0] & 3u)), obj, r32(ram, obj + 0x30));
             }
             if (!meshesOff && (flags & 8u) == 0 && (flags & 0x400u) == 0 && (path & (4u | 0x10u)))
             {
@@ -1484,6 +1491,22 @@ namespace jc2
                                              r32(ram, entry + 0x20 + slot * 12u), r32(ram, entry + 0x24 + slot * 12u));
                         }
                         std::fputc('\n', stderr);
+                    }
+                }
+                // JC2_DUMP_EFFECT_TEXTURES=dir: each program C texture once, as raw RGBA (c_record_wxh.rgba).
+                if (const char *dir = std::getenv("JC2_DUMP_EFFECT_TEXTURES"); dir && texture)
+                {
+                    static std::set<const void *> once;
+                    if (once.insert(texture.get()).second)
+                    {
+                        char name[512];
+                        std::snprintf(name, sizeof name, "%s/c_%08x_%zu_%ux%u.rgba", dir, ctx->r[5].uw[0], once.size(),
+                                      texture->width, texture->height);
+                        if (FILE *f = std::fopen(name, "wb"))
+                        {
+                            std::fwrite(texture->rgba.data(), 4, texture->rgba.size(), f);
+                            std::fclose(f);
+                        }
                     }
                 }
                 ScreenDraw draw;
@@ -1519,12 +1542,23 @@ namespace jc2
                         const float a[3] = {p[0] - s * d[0], p[1] - s * d[1], p[2] - s * d[2]};
                         const float b[3] = {p[0] + s * d[0], p[1] + s * d[1], p[2] + s * d[2]};
                         if (!insideClip(cw, a) || !insideClip(cw, b))
+                        {
+                            if (traceEffects && std::getenv("JC2_TRACE_DRAWS") &&
+                                g_frames == std::strtoull(std::getenv("JC2_TRACE_DRAWS"), nullptr, 10))
+                                std::printf("[jc2:fx]   sprite %u clipped: %.1f %.1f %.1f s %.2f c %08x\n", i, p[0], p[1], p[2],
+                                            2 * s, colour(q + 16));
                             continue;
+                        }
                         float sa[3], sb[3], wa, wb;
                         if (!project(pvw, a, sa, wa) || !project(pvw, b, sb, wb))
                             continue;
                         const uint32_t c = colour(q + 16);
                         const float z = sb[2];
+                        if (traceEffects && std::getenv("JC2_TRACE_DRAWS") &&
+                            g_frames == std::strtoull(std::getenv("JC2_TRACE_DRAWS"), nullptr, 10))
+                            std::printf("[jc2:fx]   sprite %u flags %#x: %.1f %.1f %.1f s %.2f c %08x q2 %08x %08x %08x %08x "
+                                        "screen %.0f %.0f - %.0f %.0f\n", i, flags, p[0], p[1], p[2], 2 * s, c, r32(ram, q + 32),
+                                        r32(ram, q + 36), r32(ram, q + 40), r32(ram, q + 44), sa[0], sa[1], sb[0], sb[1]);
                         const auto v0 = vtx(sa[0], sa[1], z, 1, 1, c), v1 = vtx(sb[0], sa[1], z, 0, 1, c),
                                    v2 = vtx(sa[0], sb[1], z, 1, 0, c), v3 = vtx(sb[0], sb[1], z, 0, 0, c);
                         draw.vertices.insert(draw.vertices.end(), {v0, v1, v2, v1, v3, v2});

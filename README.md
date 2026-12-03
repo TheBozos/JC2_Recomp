@@ -39,7 +39,7 @@ effects are still being ported, one draw family at a time. It builds and runs on
 | Sound driver (the game's own IOP modules) compiled offline to native C++ over host services | ✅ |
 | Movies, title screen, main menu | ✅ |
 | New game: opening movie, first scenes and dialogue, the Jade Throne Room, the forests | ✅ |
-| Battles drawn (stage, monsters, effects; the results screen's backdrop, checked against PS2 footage) | ✅ |
+| Battles drawn (stage, monsters, effects; Burn Hit and the results screen's backdrop checked against PS2 footage) | ✅ |
 | HUD: the battle's formation panels, SHIELD gauges and portraits; the forest map (Options' Auto-map), checked against PS2 footage | ✅ |
 | Story: the Water, Earth, Fire and Wind Forests and their Orbs, the Dark Summoning, through the Kaya Gate (chapter 18) | ✅ |
 | Story: the Forest of Darkness's four dark dungeons (crystals, gates, bosses), to chapter 25 | ✅ |

@@ -453,7 +453,9 @@ be made port-neutral upstream.
 - **Draw census** (`JC2_DRAW_CENSUS=1`, `runtime/jc2_draw.cpp`): the game's builders write seven per-frame packet
   buffers (table 0x6CC5F0: entry +0x84 base, +0x88 size, +0x8C fill). Pointer 0x13DD50(buffer) (0x13DC90: buffer 0),
   base 0x13DD90(buffer), commit 0x13DE10(buffer, qwc); buffers 0-5 go out as one VIF1 chain (0x13E0D4), buffer 6 as
-  GIF (0x13E1C0); 0x13E2E0 links the frame's chain. The census counts callers of each per 300 frames.
+  GIF (0x13E1C0); 0x13E2E0 links the frame's chain. The census counts callers of each per 300 frames
+  (`JC2_DRAW_CENSUS=n`: per n frames). Buffer 0's packets are also counted by the caller that closes them with
+  0x13DCA0 (listed as buffer 768).
 - After the skip (frames 1500-1800): the only content is **0x161D50(object)**, 3 a frame: JC2's model renderer. It
   loops over the object's parts (matrices from +0x08/+0x0C), sends each to VU1 through 0x1622A0 into buffer 1, then
   0x13DE70 adds its GIF part to buffer 6 (4 a frame in all). The screen polls the pads and the memory card (no game
@@ -1627,3 +1629,23 @@ middle; the port showed black.
   back in the GS's colours instead of the overlay's; `meshesFrameEnd` draws them first, under the 3D, without depth,
   stretched to the wider picture's edges in widescreen. Battle and field frames are byte-identical.
 - `JC2_TRACE_GS_PACKETS=1` also lists these two packets.
+
+## Against PS2 footage: Burn Hit (2026-12-03)
+
+Burn Hit in the Wind Forest battle (state s45900, `--win-battles`, frames 46590-46622) against footage 1399.5-1400.3 s
+(critical) and the fire hit at 9106.8-9107.4 s.
+
+- Same sequence as the PS2: the target flashes (its model drawn again additively by 0x14B230 with sp+0x120 set: a
+  161-qword program A context packet from 0x14B914 and a CALL from 0x14B958), then a yellow dome at its feet, then an
+  orange column that turns red as it rises. Zoomed side by side, the column's colours and shape match.
+- The dome and the column are program C camera-facing sprites (0x146990, object submitter 0x413250): 30 sprites on
+  one axis with record 0xDD7110's 64x64 soft puff (the forest dust's picture), colours from the game's particles
+  (0x67 0x48 0x0E fading to 0x5B 0x15 0x13), plus 5 small sprites with 0xDD6FF0's 32x32 dot. The drawer's own packet
+  (0x146B70, through 0x14DC80) sets TEX0 with TFX MODULATE (the record's TEX0 says DECAL), TCC 1, PSMT8 with a CT32
+  palette whose alpha is 0x40, and TEST 0x51001: as the port draws them.
+- The grey streaks radiating at ground level at 9106.9-9107.05 s belong to Burn Shot (the skill shown in that clip), not
+  Burn Hit: the critical Burn Hit at 1399.7 s has none, and the port's Burn Hit makes no other draw at the hit (draw
+  census per 4 frames: only program C's object count, 1 then 3 a frame; nothing new in buffer 0).
+- Tools: `JC2_DRAW_CENSUS=n`; `JC2_TRACE_FX=1` with `JC2_TRACE_DRAWS=n` lists every program C call and sprite of frame
+  n (with the clipped ones, the camera and the record's TEX0), and the draw trace prints each part's light set;
+  `JC2_DUMP_EFFECT_TEXTURES=dir` also writes program C's textures (c_record_n_wxh.rgba).
