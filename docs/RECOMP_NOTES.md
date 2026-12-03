@@ -1585,7 +1585,30 @@ battle at 58:22).
   - The textures need the forest's load in the run (or a state saved since 2026-11-24, which keeps the upload map).
     From s25000_wind_forest_tamatoch the box and frame draw, but not the pieces or the arrow.
   - `JC2_TRACE_PACKETS=lo-hi` lists what a commit from a caller in [lo, hi) adds to its buffer.
-    `JC2_TRACE_GS_PACKETS=1` lists the packet textures. `JC2_TRACE_UPLOADS_PAGE=tbp` lists every transfer into a page.
+    `JC2_TRACE_GS_PACKETS=1` lists the packet textures (with `JC2_DUMP_GS_PAGES=dir`, each page decoded once as
+    `<tex0>_WxH.rgba`). `JC2_TRACE_UPLOADS_PAGE=tbp` lists every transfer into a page.
 - **A state artifact, not a bug**: walking from s25000_wind_forest_tamatoch logs program D mode 0x20 from 0x4BCBB8
   (10 world-space particles, a 32 x 32 4-bit texture at TBP 0x39E0) as "no texture". That texture was uploaded when
   the forest loaded, before the state was saved and before the port recorded uploads.
+- **The map's key icon** (in the port's map box, not in the footage at Water Visit 1 or Earth Erosion 1): drawn only
+  once the area's exit is open (0x1E5640: the exit mask word 0x89AF18 + 4 x area, bit = stage). The states have that
+  exit open; the PS2 player had not opened it yet. Faithful.
+
+## Against PS2 footage: the arrival's light pillar (2026-12-03)
+
+The arrival in a forest (resource 3322: a falling star, a ring, a glow on the ground, five light cylinders and a
+spark) was compared at Water Visit 1 (footage 6248 s) and Earth Erosion 1 (9067 s).
+
+- **The pillar was too dim, and foliage cut into it**: all its parts have TEST 0x51001, an alpha test that always
+  fails (ATST NEVER) with AFAIL FB_ONLY. On the GS each pixel writes the colour and never the depth. The port drew
+  them as depth-writing, so the first layer hid the later ones behind it, and leaves inside the cylinder covered its
+  back half. `buildDraw` now masks the depth for ATST NEVER with AFAIL FB_ONLY or RGB_ONLY. The pillar now turns
+  white as in the footage, the leaves inside it show as specks, and the ring has its bright centre. Frames of a
+  water battle and the Water, Earth and Fire fields are byte-identical before and after (one battle part uses the
+  same TEST).
+- **The Wind Forest's arrival is dimmer, and that is right**: flat rocks (chain 0x13E4050, 0.3 to 0.5 above the
+  ground) lie over the arrival point and cover the ground glow (0.05 above the ground). In the Water and Earth
+  Forests the glow lies on bare ground or the stone disc and shows as on the PS2.
+- The engine's mesh submitter reads only the alpha test from TEST, not ZTE / ZTST; depth is always GEQUAL there.
+- The `[jc2:draw]` trace (JC2_TRACE_DRAWS) also prints TEST and the material colour; `[jc2:tri]` (JC2_TRACE_TRIS)
+  prints each vertex's GS Z and its full colour.

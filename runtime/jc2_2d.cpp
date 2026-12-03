@@ -984,9 +984,23 @@ namespace jc2
                 static unsigned warned = 0;
                 static const bool traceGs = std::getenv("JC2_TRACE_GS_PACKETS") != nullptr;
                 if (traceGs)
+                {
                     std::printf("[jc2:gs] texture %016llx TEXA %llx: %s %ux%u\n", (unsigned long long)tex0,
                                 (unsigned long long)texa, texture ? "decoded" : "none",
                                 texture ? texture->width : 0u, texture ? texture->height : 0u);
+                    // JC2_DUMP_GS_PAGES=dir: each page texture as raw RGBA (GS alpha), tex0_wxh.rgba.
+                    if (const char *dir = std::getenv("JC2_DUMP_GS_PAGES"); dir && texture)
+                    {
+                        char name[512];
+                        std::snprintf(name, sizeof name, "%s/%016llx_%ux%u.rgba", dir, (unsigned long long)tex0,
+                                      texture->width, texture->height);
+                        if (FILE *f = std::fopen(name, "wb"))
+                        {
+                            std::fwrite(texture->rgba.data(), 4, texture->rgba.size(), f);
+                            std::fclose(f);
+                        }
+                    }
+                }
                 if (!texture && warned < 8)
                 {
                     ++warned;

@@ -842,9 +842,12 @@ namespace jc2
             batch.blended = (material.prim & 0x40u) != 0;
             batch.setsAlpha = batch.setsTest = true;
             batch.setsZbuf = true; // the models write depth (ZBUF.ZMSK off): the submitter keeps the last batch's otherwise
-            batch.depthMasked = false;
             batch.alpha = material.alpha;
             batch.test = material.test;
+            // TEST: an alpha test that always fails (ATST NEVER) with AFAIL FB_ONLY or RGB_ONLY writes the colour and
+            // never the depth (the arrival's light pillar, ring and glow: the layers behind the first still add).
+            const uint32_t ate = material.test & 1u, atst = (material.test >> 1) & 7u, afail = (material.test >> 12) & 3u;
+            batch.depthMasked = ate && atst == 0u && (afail == 1u || afail == 3u);
 
             // The projected second pass (static only).
             const TextureView *projectedView = nullptr;
@@ -1069,11 +1072,11 @@ namespace jc2
                         x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
                     }
                 }
-                std::printf("[jc2:draw] %s res %u chain %#x flags %#x prim %#llx alpha %#llx colour a %.2f tris %zu "
+                std::printf("[jc2:draw] %s res %u chain %#x flags %#x prim %#llx alpha %#llx test %#llx colour %.2f %.2f %.2f a %.2f tris %zu "
                             "screen %.0f..%.0f x %.0f..%.0f behind %u%s; texture %s %ux%u, bank %u slot %u index %u, "
                             "uv %.2f..%.2f x %.2f..%.2f\n",
                             skinned ? "skinned" : "static", resource, chain, material.flags,
-                            (unsigned long long)material.prim, (unsigned long long)material.alpha, material.colour[3],
+                            (unsigned long long)material.prim, (unsigned long long)material.alpha, (unsigned long long)material.test, material.colour[0], material.colour[1], material.colour[2], material.colour[3],
                             draw.batches[0].vertices.size() / 3, x0, x1, y0, y1, behind, cull ? " cull" : "",
                             draw.batches[0].texture ? "yes" : "no",
                             draw.batches[0].texture ? draw.batches[0].texture->width : 0u,
@@ -1172,8 +1175,8 @@ namespace jc2
                         float s4[4];
                         const float o4[4] = {vs[t + k].x, vs[t + k].y, vs[t + k].z, 1.0f};
                         apply(screenM, o4, s4);
-                        std::printf(" (%.0f %.0f w %.2f a %u uv %.2f %.2f)", s4[0] / s4[3], s4[1] / s4[3], s4[3],
-                                    vs[t + k].rgba >> 24, vs[t + k].u, vs[t + k].v);
+                        std::printf(" (%.0f %.0f z %.1f w %.2f c %08x uv %.2f %.2f)", s4[0] / s4[3], s4[1] / s4[3], s4[2] / s4[3], s4[3],
+                                    vs[t + k].rgba, vs[t + k].u, vs[t + k].v);
                     }
                     std::printf("\n");
                 }
