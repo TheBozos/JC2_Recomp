@@ -38,7 +38,7 @@ effects are still being ported, one draw family at a time. It builds and runs on
 | Code overlays: the 1,383 CodeWarrior modules loaded at run time, each compiled as an image of its own | ✅ |
 | Sound driver (the game's own IOP modules) compiled offline to native C++ over host services | ✅ |
 | Movies (START skips them, as on a PS2), title screen, main menu | ✅ |
-| New game: opening movie, first scenes and dialogue, the Jade Throne Room, the forests; the training forests, the first hatching and the naming screen checked against PS2 footage; the hub's candle flames and the Room of Life's orbs checked against PCSX2 | ✅ |
+| New game: opening movie, first scenes and dialogue, the Jade Throne Room, the forests; the training forests, the first hatching and the naming screen checked against PS2 footage; the hub's rooms (candle flames, the Room of Life's orbs), the Arena's lesson and the Wind Forest's ground cover checked against PCSX2 | ✅ |
 | Battles drawn (stage, monsters, effects; Burn Hit and the results screen's backdrop checked against PS2 footage) | ✅ |
 | HUD: the battle's formation panels, SHIELD gauges and portraits; the forest map (Options' Auto-map); the speakers' portraits beside the dialogue boxes, checked against PS2 footage | ✅ |
 | Story: the Water, Earth, Fire and Wind Forests and their Orbs, the Dark Summoning, through the Kaya Gate (chapter 18) | ✅ |

@@ -273,6 +273,29 @@ namespace jc2
             return false;
         }
 
+        // The archive at `base` (u32 count, then the sub-files' offsets) does not contradict the resource: a model
+        // sub-file listed there has the size the pack gives it. The model header alone does not tell two archives
+        // apart: on the way into a forest from a fresh boot, the player's model (2284) is copied over the Throne Room's
+        // 2394, whose first model sits at the same offset 0x40 (0x31CB0 bytes; 2284's runs to 0x33D40), and drawing it
+        // as 2394 left Levant a heap of wrong triangles. Models inside a nested archive (3309's at 0x50, in the entry
+        // at 0x20) are not listed at the top and are not checked.
+        bool archiveMatches(const uint8_t *ram, uint32_t base, const std::vector<SubFile> &subs)
+        {
+            const uint32_t count = r32(ram, base);
+            if (count == 0 || count > 255u)
+                return true; // not an archive header: nothing to compare
+            for (const SubFile &sf : subs)
+                for (uint32_t k = 0; k < count; ++k)
+                    if (r32(ram, base + 4u + 4u * k) == sf.offset)
+                    {
+                        const uint32_t next = k + 1 < count ? r32(ram, base + 8u + 4u * k) : 0u;
+                        if (next && next - sf.offset != sf.size)
+                            return false;
+                        break;
+                    }
+            return true;
+        }
+
         bool discoverCopy(const uint8_t *ram, uint32_t chain)
         {
             if (!g_unknown.insert(chain).second)
@@ -346,7 +369,8 @@ namespace jc2
                 if (offset >= s.offset && offset < s.offset + s.size && s.file < g_pack.files().size())
                 {
                     // The memory may have gone to something else since (the game frees and copies models).
-                    if (std::memcmp(at(ram, it->first + s.offset), "0IVX00.1", 8) != 0)
+                    if (std::memcmp(at(ram, it->first + s.offset), "0IVX00.1", 8) != 0 ||
+                        !archiveMatches(ram, it->first, found->second))
                     {
                         g_loaded.erase(it);
                         g_unknown.clear();
@@ -818,7 +842,14 @@ namespace jc2
             if (skinned)
                 world.m[0] = world.m[5] = world.m[10] = world.m[15] = 1.0f; // the palettes are in world space
             else
+            {
+                // The game multiplies W into the camera's matrices with its last row's w forced to 1 (0x1408C0:
+                // vmove.w vf11, vf0). Some placed parts keep another value there: the Wind Forest's ground cover
+                // (resource 2776, part 0x13E4050) has 1.364, 1.667... and, used as it was, 39 of its 43 clumps
+                // were drawn shrunk toward the world's origin, one of them over Levant's legs.
                 world = readMat(ram, g_context + 0x10);
+                world.m[15] = 1.0f;
+            }
             const Mat pv = mul(projection, view);
             const Mat screenM = mul(fieldToFrame(), mul(pv, world));
 

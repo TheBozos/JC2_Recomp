@@ -1714,3 +1714,47 @@ green glow, with no shell around it. The port draws a black ball (the outer sphe
   part's material (here the room's). With 0x14A440 hooked, the flames' white cores (res 2860: an opaque white ball,
   flags 0x4009, PRIM 0x2C, ALPHA 0xA, TEST 0x50000, in an additive orange one, 0x4018, PRIM 0x6C, ALPHA 0x48) and the
   orbs' white cores in green glows draw as in PCSX2 (both checked side by side). The draw trace prints each part's material and its ALPHA.
+
+
+## Against PCSX2: the hub's rooms (2026-12-03)
+
+The Room of Life, the Arena, Kikinak & Co. and the Lounge, port frame 3300 of the cold-boot load (hub menu, DOWN x n,
+CROSS) beside PCSX2 loading the same save (`build/scratch/px/hr2.pad`...; in PCSX2 the hub menu only opens on a CROSS
+once Levant stands on the platform). Same models, textures, lights and effects in all four. The port's picture is
+3-5% brighter everywhere (mean RGB and the 5/50/95% brightness levels over the 4:3 picture), with the same contrast;
+not looked into (PCSX2's output stage may account for it).
+
+- The Arena lesson from the same save (hub menu Arena; Left 20 + Up 40 to the lady, Cross every 70 frames;
+  `build/scratch/px/ar1.pad` for PCSX2): its dialogue, the battle stage, monsters, the sleep and HUD match PCSX2 frame
+  for frame where the two line up. The forest is not reachable from this save: the king and the Kumari Gate's guard
+  send Levant back to the Arena training first ("You're not finished with your battle training").
+
+## Against PCSX2: the Wind Forest from a fresh boot (2026-12-03)
+
+A chapter-11 save for both: s398960_waterorb, hub menu Save (Down x5, Cross, Yes, Overwrite Yes), card made with
+`build/scratch/tools/ps2card.py` (`build/scratch/pxsave2/jc2_ch11.ps2`, PCSX2 slot 1). Cold boot, load, Throne Room,
+Left 40 + Up 15 to the Kumari Gate, Cross: "Select a Forest", Wind, "Yup!", Wind Bound 1 (`build/scratch/px/fo1.pad`).
+
+- **Levant drawn as another model** (fixed): from a fresh boot his parts at 0xe7cab0... were drawn as resource 2394
+  (the Throne Room's, 821 KB read to 0xe7a9c0) with his bones: a heap of wrong triangles lying on the ground, and his
+  three other parts "not in the pack". The game copies his model (2284) over 2394's memory without a disc read, and
+  the lookup only checked the model header ("0IVX00.1"), which both have at +0x40. `archiveMatches` now also checks
+  the archive table at the resource's base: a model sub-file listed there must have the pack's size (2394's +0x40 is
+  0x31CB0 long, the copy's entry runs to 0x33D40). Nested archives (3309: its model at 0x50 inside the entry at 0x20)
+  are not listed at the top and pass. A state loaded after a forest visit hid it (the copy was noted there). Seven
+  earlier captures (four states, three hub rooms) are pixel-identical after the change; the Arena lesson's battle
+  frames differ only in the monsters' idle animation phase.
+- **Fixed (runtime/jc2_meshes.cpp, the static path's W): Levant's legs hidden by the ground cover.** Part 0x13E4050
+  (resource 2776, flags 0x40AA, TEST 0x5040D, texture index 4, 128x128) is drawn 43 times, one grass clump each. Not
+  a depth fight: one clump stood in front of his legs, 10k-30k z units in front, where the console draws none.
+  Pairing the port's triangles (`JC2_TRACE_TRIS=13e4050`) with the GS dump's (`snaps/..._20261203223237.gs`, TEX0
+  0x2005C485DD30AFC0) clump by clump: only clumps 1, 3, 5 and 14 sat in the same place. The clumps come from 0x1961C0
+  (the call at 0x196654, context 0x70000000). Each copies its record's matrix as it is (record +0x20, records of
+  0x60 bytes at 0x14CF7F0 inside 2776, the same in RAM as on the disc; animated records, bit 0x20, go through the
+  clock at 0x2B71C0 instead). Those matrices keep a scale in their w (m[15] = 1.364, 1.667...); the four that matched
+  have 1.0. The game multiplies W in with that w forced to 1 (0x1408C0: `vmove.w vf11, vf0`). The port used W as
+  read, so every point was divided by the w, and the clumps shrank toward the world's origin. Forcing m[15] = 1 puts
+  all 43 clumps on the console's triangles exactly. Open: the dump holds 2460 cover
+  triangles, not a whole number of the port's 515 a frame; whether the console draws clumps the port does not is
+  not checked yet.
+  Throne Room states: three parts have a w a hair off 1.0 (13 pixels change); the other captures are unchanged.
