@@ -1612,3 +1612,18 @@ spark) was compared at Water Visit 1 (footage 6248 s) and Earth Erosion 1 (9067 
 - The engine's mesh submitter reads only the alpha test from TEST, not ZTE / ZTST; depth is always GEQUAL there.
 - The `[jc2:draw]` trace (JC2_TRACE_DRAWS) also prints TEST and the material colour; `[jc2:tri]` (JC2_TRACE_TRIS)
   prints each vertex's GS Z and its full colour.
+
+## Against PS2 footage: the battle results' backdrop (2026-12-03)
+
+The results screen ("Experience earned!!", footage 9113 s) has a dark blue backdrop on the PS2, lighter across the
+middle; the port showed black.
+
+- 0x2C460C and 0x2C48A4 (the results' drawer) write plain GS packets straight into packet buffer 0, closed by
+  0x13DCA0(end) (the END tag) from 0x2C48A0 and 0x2C4B34, the start kept at sp+0x22C / sp+0x234. Each is a DMA tag,
+  FLUSHA, DIRECT 12, then A+D: FRAME (640 wide), XYOFFSET (1728, 1936), SCISSOR (the field), TEST 0x51001, PRIM 0xC
+  (Gouraud strip), and a strip across the whole field: (9, 14, 28) at the top to (55, 61, 75) in the middle, then back
+  to (9, 14, 28) at the bottom.
+- Native: `bufferEnd0` (jc2_draw.cpp) reads the two packets with `gifPacket2D`, which now can hand untextured triangles
+  back in the GS's colours instead of the overlay's; `meshesFrameEnd` draws them first, under the 3D, without depth,
+  stretched to the wider picture's edges in widescreen. Battle and field frames are byte-identical.
+- `JC2_TRACE_GS_PACKETS=1` also lists these two packets.

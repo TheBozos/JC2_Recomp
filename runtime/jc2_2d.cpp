@@ -889,7 +889,9 @@ namespace jc2
     // sprite behind, the room pieces (strips, UV), the frame (strips, untextured) and Nico's arrow (a strip, ST).
     // Sprites, triangles, strips and fans become the overlay's triangles, clipped to the scissor; textures are the
     // pages as uploaded (jc2_meshes.cpp keeps where each transfer's pixels are).
-    void gifPacket2D(const uint8_t *ram, uint32_t at, uint32_t qwords, uint32_t layer)
+    // behind: the triangles go there instead (untextured, the GS's own colours), to be drawn under the frame's 3D (the
+    // battle results' backdrop).
+    void gifPacket2D(const uint8_t *ram, uint32_t at, uint32_t qwords, uint32_t layer, std::vector<bozo::render::Vertex> *behind)
     {
         struct V
         {
@@ -947,6 +949,14 @@ namespace jc2
                 o.x = kOriginX + p.x, o.y = kOriginY + p.y, o.u = p.u, o.v = p.v, o.rgba = p.rgba;
                 return o;
             };
+            if (behind)
+            {
+                if (!tex)
+                    for (size_t i = 1; i + 1 < poly.size(); ++i)
+                        for (const V *p : {&poly[0], &poly[i], &poly[i + 1]})
+                            behind->push_back(vertex(*p));
+                return;
+            }
             for (size_t i = 1; i + 1 < poly.size(); ++i)
             {
                 Quad out;
@@ -1011,7 +1021,7 @@ namespace jc2
             uint32_t c = uint32_t(rgbaq);
             if (textured && ((tex0 >> 35) & 3u) == 1u) // decal: the texture as is
                 c = 0x80808080u;
-            else if (!textured) // an untextured colour is the GS's output: to the overlay's modulation (0x80 = 1.0)
+            else if (!textured && !behind) // an untextured colour is the GS's output: to the overlay's modulation (0x80 = 1.0)
             {
                 uint32_t m = c & 0xFF000000u;
                 for (int k = 0; k < 24; k += 8)

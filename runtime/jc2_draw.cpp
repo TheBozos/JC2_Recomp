@@ -22,7 +22,9 @@
 namespace jc2
 {
     void flush2D();
-    void gifPacket2D(const uint8_t *ram, uint32_t at, uint32_t qwords, uint32_t layer);
+    void gifPacket2D(const uint8_t *ram, uint32_t at, uint32_t qwords, uint32_t layer,
+                     std::vector<bozo::render::Vertex> *behind = nullptr);
+    std::vector<bozo::render::Vertex> &meshesBackdrop();
     void meshesFrameEnd();
     void install2D(bozo::port::Registry &);
 
@@ -272,6 +274,33 @@ namespace jc2
             }
             rt->functions.generated(kBufferCommit)(ram, ctx, rt);
         }
+        // The battle results' backdrop: 0x2C460C and 0x2C48A4 write plain GS packets straight into buffer 0 (DMA tag,
+        // FLUSHA, DIRECT, then A+D: FRAME, XYOFFSET, SCISSOR, TEST, and Gouraud strips over the whole field: dark blue at
+        // the top to grey-blue in the middle), closed by 0x13DCA0(end), the packet's start at sp+0x22C / sp+0x234.
+        // Drawn natively under the frame's 3D.
+        constexpr uint32_t kBufferEnd0 = 0x0013DCA0u;
+        void bufferEnd0(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            const uint32_t ra = ctx->r[31].uw[0];
+            if (ra == 0x002C48A0u || ra == 0x002C4B34u)
+            {
+                auto rd = [&](uint32_t a) { uint32_t v; std::memcpy(&v, ram + (a & 0x1FFFFFFu), 4); return v; };
+                const uint32_t start = rd(ctx->r[29].uw[0] + (ra == 0x002C48A0u ? 0x22Cu : 0x234u));
+                const uint32_t end = ctx->r[4].uw[0];
+                if (end > start && (end - start) / 16u < 4096u)
+                {
+                    static const bool trace = std::getenv("JC2_TRACE_GS_PACKETS") != nullptr;
+                    if (trace)
+                    {
+                        std::printf("[jc2:gs] buffer 0 from %#x: %u qwords at %#x\n", ra, (end - start) / 16u, start);
+                        for (uint32_t a = start; a < end; a += 16)
+                            std::printf("[jc2:gs]   %08x %08x %08x %08x\n", rd(a + 12), rd(a + 8), rd(a + 4), rd(a));
+                    }
+                    gifPacket2D(ram, start, (end - start) / 16u, 0, &meshesBackdrop());
+                }
+            }
+            rt->functions.generated(kBufferEnd0)(ram, ctx, rt);
+        }
         void censusFrameEnd()
         {
             if (!census || ++censusFrames % 300 != 0)
@@ -332,5 +361,6 @@ namespace jc2
         r.registerFunction(kBufferPointer0, bufferPointer0);
         r.registerFunction(kBufferBase, bufferBase);
         r.registerFunction(kBufferCommit, bufferCommit);
+        r.registerFunction(kBufferEnd0, bufferEnd0);
     }
 } // namespace jc2

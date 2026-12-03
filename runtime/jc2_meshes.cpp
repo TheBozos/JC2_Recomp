@@ -3379,8 +3379,35 @@ namespace jc2
     } // namespace
 
     // The game's frame ended: its 3D, the opaque draws then the blended ones, in the order the game made them.
+    // Untextured triangles to draw under the frame's 3D (GS frame coordinates, the GS's colours): the battle results'
+    // backdrop (jc2_draw.cpp, from the GS packets of 0x2C460C / 0x2C48A4).
+    std::vector<bozo::render::Vertex> &meshesBackdrop()
+    {
+        static std::vector<bozo::render::Vertex> triangles;
+        return triangles;
+    }
+
     void meshesFrameEnd()
     {
+        if (auto &backdrop = meshesBackdrop(); !backdrop.empty())
+        {
+            static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+            bozo::render::Material m;
+            m.textured = false;
+            m.directColour = true;
+            m.blend = bozo::render::Material::Blend::Opaque;
+            m.depthTest = false;
+            m.depthWrite = false;
+            // Widescreen: what reaches the field's edges reaches the wider picture's.
+            const float half = widescreen() ? 320.0f * 4.0f / 3.0f : 320.0f;
+            for (bozo::render::Vertex &v : backdrop)
+                if (v.x <= 2048.0f - 320.0f)
+                    v.x = 2048.0f - half;
+                else if (v.x >= 2048.0f + 320.0f)
+                    v.x = 2048.0f + half;
+            bozo::render::Renderer::instance().draw(m, identity, backdrop.data(), uint32_t(backdrop.size()));
+            backdrop.clear();
+        }
         for (const auto &d : g_opaque)
             g_submitter.submit(d);
         for (const auto &d : g_blended)
