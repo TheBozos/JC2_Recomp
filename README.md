@@ -49,7 +49,7 @@ effects are still being ported, one draw family at a time. Windows comes first, 
 | Debug teleport (`--scene`, `--warp`), battle launcher (`--battle`, `--battle-group`), story state (`--chapter`, `--subarea`...), `--win-battles` | ✅ |
 | Memory card saves (save at the hub, Continue from the title) | ✅ |
 | Linux build | ⏳ |
-| Widescreen, higher internal resolution | ⏳ |
+| Widescreen (16:9, wider view, HUD at the edges), higher internal resolution (render scale), video settings (F2) | ✅ |
 
 ✅ works · 🔧 in progress · ⏳ not reached yet
 
@@ -89,10 +89,16 @@ credits:
 | ![Cure's soul in the dark Water forest](docs/screenshots/dark-water-cure.png) | ![Wu's battle in the dark Fire forest](docs/screenshots/dark-fire-wu-battle.png) | ![The ending credits](docs/screenshots/ending-credits.png) |
 
 
+Widescreen (16:9): a battle with the arena's sides in view, and the field menu with its edge pieces at the new edges:
+
+| | |
+|---|---|
+| ![A battle in widescreen](docs/screenshots/widescreen-battle.png) | ![The field menu in widescreen](docs/screenshots/widescreen-menu.png) |
+
 ## Goal
 
 A fully playable *Jade Cocoon 2* as a native executable on Windows and Linux, from the intro to the end of the story.
-Accuracy first; once it is playable, widescreen and higher internal resolution.
+Accuracy first, with widescreen and higher internal resolution as options.
 
 ## How it works
 
@@ -138,6 +144,12 @@ point of the current field, `--warp-exit` beside a forest level's exit, `--open-
 `--story-flag`, `--scene-done`, `--forest-stage`, `--subarea`), the battle launcher (`--battle N`), `--win-battles` (a
 debug cheat: each of your hits takes the enemy's last HP, and your side takes no damage), scripted input
 (`--pad-script`), hidden-window captures (`--hidden`, silent too) and `--mute`.
+
+Video settings: F2 > Video (saved in `video.ini` in the user folder): window size and mode, render scale (the 3D's
+resolution against the window's), anti-aliasing, texture filtering and upscaling, and **Widescreen**. Widescreen shows
+a 16:9 picture: the game's view is wider (the cameras cull against the wider frustum, so nothing pops in at the sides),
+the HUD's edge pieces move to the new edges, and menus, dialogue and movies stay centred. `PS2X_WIDESCREEN=1` turns it
+on from the environment (also for `--hidden` runs, which ignore `video.ini`).
 
 The engine is a BozoEngine release, pinned by version and SHA-256 in `cmake/bozo_engine.json` and fetched into
 `BozoEngine/` when configuring (`cmake -P cmake/bozo_engine_fetch.cmake` does it alone; nothing is downloaded while

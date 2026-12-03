@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -27,6 +28,8 @@
 
 namespace jc2
 {
+    bool widescreen(); // jc2_draw.cpp: the picture is 16:9 this frame
+
     namespace
     {
         uint64_t g_textFrame = 1; // 2D frames flushed (JC2_TRACE_TEXT: a string not drawn in the last one is new)
@@ -458,10 +461,13 @@ namespace jc2
                 if (texture)
                 {
                     const uint32_t cell = static_cast<uint32_t>(glyph) % perPage;
-                    const float u0 = static_cast<float>((cell % cols) * cw) / texture->width;
-                    const float v0 = static_cast<float>((cell / cols) * ch) / texture->height;
-                    const float u1 = u0 + static_cast<float>(cw) / texture->width;
-                    const float v1 = v0 + static_cast<float>(ch) / texture->height;
+                    // From the cell's first texel centre to its last: the glyphs sit side by side in the font, so a
+                    // filtered sample at the cell's very edge took in the next glyph (a faint line at each cell's edge,
+                    // through the box behind). The sprite is cw - 1 pixels wide: one texel a pixel, as on the GS.
+                    const float u0 = (static_cast<float>((cell % cols) * cw) + 0.5f) / texture->width;
+                    const float v0 = (static_cast<float>((cell / cols) * ch) + 0.5f) / texture->height;
+                    const float u1 = u0 + static_cast<float>(cw - 1) / texture->width;
+                    const float v1 = v0 + static_cast<float>(ch - 1) / texture->height;
                     const uint32_t rgba = entry[1] | entry[2] << 8 | entry[3] << 16 | alpha << 24;
                     // The GS sprite: XYZ2 (x, y) to (x + cw - 1, y + ch - 1), the cell's whole UV range.
                     const float x0 = kOriginX + x, y0 = kOriginY + y, x1 = x0 + cw - 1, y1 = y0 + ch - 1;
@@ -569,6 +575,79 @@ namespace jc2
         }
     } // namespace
 
+    // Widescreen (16:9): the game's 640 x 448 2D sits in the middle of a picture 853 wide. An untextured box across the
+    // whole 640 (a menu's dimming, a cutscene's bars) spans the wider picture. The HUD goes to the edges: the quads are
+    // grouped by touching (a panel's frame, its fill, its text and icons: one group), and a group in the left third moves
+    // 107 px left, one in the right third as much right; a group across the middle stays. A frame showing a full-width
+    // picture or box (a menu, the title, a cutscene) keeps all of its 2D centred, as one picture.
+    void widen2D()
+    {
+        constexpr float kSide = 320.0f * 4.0f / 3.0f - 320.0f; // 106.67: the space added at each side
+        struct Box
+        {
+            float x0, y0, x1, y1;
+        };
+        std::vector<Box> boxes(quads.size());
+        bool fullScreen = false;
+        for (size_t i = 0; i < quads.size(); ++i)
+        {
+            Box b{1e9f, 1e9f, -1e9f, -1e9f};
+            for (const auto &p : quads[i].v)
+                b.x0 = std::min(b.x0, p.x - kOriginX), b.x1 = std::max(b.x1, p.x - kOriginX),
+                b.y0 = std::min(b.y0, p.y - kOriginY), b.y1 = std::max(b.y1, p.y - kOriginY);
+            boxes[i] = b;
+            if (b.x1 - b.x0 >= 600.0f)
+                fullScreen = true;
+        }
+        // The full-width boxes to the picture's edges.
+        for (size_t i = 0; i < quads.size(); ++i)
+            if (!quads[i].texture && boxes[i].x0 <= 1.0f && boxes[i].x1 >= 639.0f)
+                for (auto &p : quads[i].v)
+                    p.x = p.x <= kOriginX + 1.0f ? kOriginX - kSide : p.x >= kOriginX + 639.0f ? kOriginX + 640.0f + kSide : p.x;
+        static const bool anchorOff = [] {
+            const char *v = std::getenv("JC2_WIDE_HUD");
+            return v && v[0] == '0';
+        }();
+        if (fullScreen || anchorOff)
+            return;
+        // Groups: quads whose boxes touch (within 6 px).
+        std::vector<size_t> parent(quads.size());
+        for (size_t i = 0; i < parent.size(); ++i)
+            parent[i] = i;
+        auto root = [&](size_t i) {
+            while (parent[i] != i)
+                i = parent[i] = parent[parent[i]];
+            return i;
+        };
+        constexpr float kTouch = 6.0f;
+        for (size_t i = 0; i < quads.size(); ++i)
+            for (size_t j = i + 1; j < quads.size(); ++j)
+            {
+                const Box &a = boxes[i], &b = boxes[j];
+                if (a.x0 <= b.x1 + kTouch && b.x0 <= a.x1 + kTouch && a.y0 <= b.y1 + kTouch && b.y0 <= a.y1 + kTouch)
+                    parent[root(i)] = root(j);
+            }
+        std::map<size_t, Box> groups;
+        for (size_t i = 0; i < quads.size(); ++i)
+        {
+            auto [it, fresh] = groups.try_emplace(root(i), boxes[i]);
+            if (!fresh)
+            {
+                Box &g = it->second;
+                g.x0 = std::min(g.x0, boxes[i].x0), g.x1 = std::max(g.x1, boxes[i].x1);
+            }
+        }
+        for (size_t i = 0; i < quads.size(); ++i)
+        {
+            const Box &g = groups[root(i)];
+            const float centre = (g.x0 + g.x1) / 2.0f;
+            const float shift = g.x1 - g.x0 > 400.0f ? 0.0f : centre < 640.0f / 3.0f ? -kSide : centre > 1280.0f / 3.0f ? kSide : 0.0f;
+            if (shift != 0.0f)
+                for (auto &p : quads[i].v)
+                    p.x += shift;
+        }
+    }
+
     // The frame's pictures to the renderer: far layers first (a larger layer is farther), then in submission order.
     void flush2D()
     {
@@ -581,6 +660,8 @@ namespace jc2
         material.depthTest = false;
         material.depthWrite = false;
         material.clampU = material.clampV = true;
+        if (widescreen())
+            widen2D();
         for (const Quad &q : quads)
         {
             material.textured = q.texture != nullptr;

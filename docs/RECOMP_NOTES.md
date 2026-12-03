@@ -700,6 +700,12 @@ options that set it (`runtime/jc2_debug.cpp`), to reach later content without pl
   now refuses those ("not a field scene"; kinds 0, the forests, and 1 have it: 574). The other 3 are stubs or
   unused: CE20's module is 0x140 bytes (two functions) and its table entry points past it (0x940140), U123 and U559
   read garbage. No new program D mode, no model or texture not found in the 25 that ran.
+- Full field-scene sweep (2026-12-03, build c08cdfb: all 574 kind 0/1 scenes, each teleported to from
+  s25000_wind_forest_tamatoch, 1,140 frames, 4 runs at a time, `build/scratch/sweep.sh`): 536 run to the end. No
+  "not drawn" besides "no texture" (that state predates the upload map). The 37 that stop are teleport artifacts from
+  a chapter 4 state: the four C*20 scenes jump to 0x940140 (the stub module above); 4 read wild pointers (U002, U406,
+  U559 at 0x1A7294 read 0x42340000, a float; D006B); the rest wait for a load that never ends (dark-forest event
+  scenes 183-215, D/G/K/P/U rooms, the A*08/A*12 forest rooms). The dark-forest ones ran when the story entered them (chapters 19 to 25).
 - The hatching's light burst (s16200_hatch, Cross every 80 frames; frame 17000): as the flash fades the screen shows
   three vertical bands (the left third bright, the middle grey, the right ~10 px uncovered). Not the fade (JC2_FADE=0
   the same) nor the effect sprite (one camera-facing additive quad from 0x4136F0): resource 3889's additive (ALPHA
@@ -1339,3 +1345,35 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   "terminate called after throwing an instance of 'bozo::ee::StopGuest'" during a voice line (op 0xCB), with or
   without their trace variable: they call the game's code from C++. They are now installed only when
   JC2_TRACE_SCRIPT / JC2_TRACE_TURN is set; the same stretch then plays through.
+
+## Widescreen and video settings (2026-12-03)
+
+- **Video settings.** The window's build loads BozoEngine's video settings (`video.ini` in the user folder, F2 > Video):
+  window size and mode, render scale (the 3D drawn at that multiple of the window's size), anti-aliasing, texture
+  smoothing and upscaling, and widescreen (`offerWidescreen`). `--hidden` runs skip `video.ini` (a player's settings
+  never change what a test sees) and read `PS2X_WIDESCREEN` only. Not yet tried in a shown window (the checks below
+  are headless).
+- **The camera** (dumped with `JC2_TRACE_CAMERA=1`: each camera's +0x130..+0x3B0 once). The update 0x13E920(camera)
+  calls 0x13FFA0 with the screen distance and aspect (+0x68..+0x84), which writes P (+0x170: x 2710, y 1264.67 in the
+  field's lines, centre 2048), the guard band (+0x1B0: x and y 1.34, the GS's +-2040 / +-952), the cull volume (+0x1F0:
+  the screen plus 1 %, x 8.55, y 11.40) and the screen-to-guard (+0x2B0, inverse +0x2F0); then +0x230 = guard x V,
+  +0x270 = cull x V, +0x330 = P x V (0x110B48). The game's culling tests +0x230 (0x140840) and +0x270 (0x140880),
+  both by 0x1408C0; the shadows +0x270.
+- **Widescreen (Hor+)**: the renderer's screen is 853.3 wide around 2048 (`setPictureAspect(16/9)`), P unchanged (the
+  640 middle as on the console). After 0x13E920 the cull volume's x row (+0x1F0 and +0x270, column-major: the first
+  float of each column) is scaled by 3/4, so the sides are not culled; the guard band (+-2040) already covers the 427
+  a side needs. The screen fade (0x22CF10) spans the wider picture; the movies' backdrop stays 640 wide (bars).
+- **2D**: untextured boxes across the whole 640 (dimming, bars) span the picture. Otherwise, when no full-width picture
+  or box is drawn, the quads are grouped by touching (6 px) and a group no wider than 400 moves 106.7 px to its side
+  (centre in the left or right third); groups in the middle stay. `JC2_WIDE_HUD=0` keeps all 2D centred.
+- Checked headless at 4:3 and 16:9 (`build/scratch/wide.sh`): the Wind and Fire Forests (the sides drawn, the area name
+  at the left edge, no seam at the 4:3 edges from the depth of field or the heat haze), a battle (the arena's side
+  rings drawn, "Command" at the right edge), the field menu (portrait and Reputation left, the yen right, the command
+  list, description and partner panel centred together), the Room of Life's travel choice (centred). The Room of Life
+  shows black past its walls at the far sides: the room's model ends there.
+- **Text seams** (seen by the user at 4:3 and 16:9): faint 1-pixel lines at each glyph cell's edge, through the box
+  behind (the travel menu's "Arena": one column 99,74,139 in a 107,84,147 fill). The glyph quads sampled their cell's
+  full UV range with filtering, so the edge pixels took in the neighbouring glyph in the font picture. The quads now
+  sample from the cell's first texel centre to its last (the GS sprite is cw - 1 pixels wide: one texel a pixel). A
+  scan of the travel menu and the field menu at both aspects finds no line left (the picture tiles clamp to their own
+  picture and had none).

@@ -25,17 +25,66 @@ namespace jc2
     void meshesFrameEnd();
     void install2D(bozo::port::Registry &);
 
+    // Widescreen (Hor+): the picture 16:9 instead of 4:3, the game's 640 x 448 in its middle and as much again at the
+    // sides. The window's build asks the player's video settings (setWidescreenSource); otherwise PS2X_WIDESCREEN.
     namespace
     {
-        // JC2's display: 640 x 448 (NTSC, a frame of two fields), centred on the GS's 2048 origin.
+        bool envWidescreen()
+        {
+            const char *v = std::getenv("PS2X_WIDESCREEN");
+            return v && (v[0] == '1' || v[0] == 'o' || v[0] == 'O' || v[0] == 'y' || v[0] == 't');
+        }
+        bool (*g_widescreenQuery)() = nullptr;
+        void (*g_pictureAspect)(float) = nullptr;
+        bool g_wide = envWidescreen(); // this frame's (game thread)
+        bool g_pictureAspectSet = false;
+    } // namespace
+
+    void setWidescreenSource(bool (*query)(), void (*pictureAspect)(float))
+    {
+        g_widescreenQuery = query;
+        g_pictureAspect = pictureAspect;
+    }
+    bool widescreen() { return g_wide; }
+
+    namespace
+    {
+        // The width the 3D shows: 640 at 4:3, 640 x 4/3 at 16:9.
+        constexpr float kWideWidth = 640.0f * 4.0f / 3.0f;
+
+        // JC2's display: 640 x 448 (NTSC, a frame of two fields), centred on the GS's 2048 origin; wider when widescreen.
         bozo::render::Screen screen()
         {
             bozo::render::Screen s;
-            s.originX = 2048.0f - 320.0f;
+            s.width = g_wide ? kWideWidth : 640.0f;
+            s.originX = 2048.0f - s.width / 2.0f;
             s.originY = 2048.0f - 224.0f;
-            s.width = 640.0f;
             s.height = 448.0f;
             return s;
+        }
+
+        // The camera update (0x13E920(camera)): the projection P (+0x170) from the camera's screen distance and aspect,
+        // the guard-band volume (+0x1B0, x and y within +-2040 / +-952 of the GS's 2048), the cull volume (+0x1F0: the
+        // screen plus 1 %), and those by the view V (+0x130): +0x230, +0x270 (the game's culling tests, 0x140840 and
+        // 0x140880 by 0x1408C0, and the shadows) and +0x330 = P V. Widescreen: the cull volume's x row is scaled by 3/4,
+        // so what lies in the wider picture's sides is kept (the guard band is wide enough: +-2040 against the 427 a
+        // side the 16:9 screen needs). P stays as it is: the 640 x 448 middle draws as on the console.
+        constexpr uint32_t kCameraUpdate = 0x0013E920u;
+        void cameraUpdate(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            const uint32_t camera = ctx->r[4].uw[0];
+            rt->functions.generated(kCameraUpdate)(ram, ctx, rt);
+            if (!g_wide || camera < 0x100000u || camera >= 0x2000000u - 0x2C0u)
+                return;
+            // Column-major 4 x 4: the x row is the first float of each column.
+            for (const uint32_t matrix : {0x1F0u, 0x270u})
+                for (uint32_t column = 0; column < 4; ++column)
+                {
+                    float v;
+                    std::memcpy(&v, ram + camera + matrix + 16u * column, 4);
+                    v *= 0.75f;
+                    std::memcpy(ram + camera + matrix + 16u * column, &v, 4);
+                }
         }
 
         uint32_t read32(const uint8_t *ram, uint32_t address)
@@ -210,7 +259,7 @@ namespace jc2
         auto &renderer = bozo::render::Renderer::instance();
         const bozo::render::Screen s = screen();
         if (movieShown && moviePicture)
-            renderer.setBackdrop(moviePicture, s, s.originX, s.originY, s.width, s.height, true);
+            renderer.setBackdrop(moviePicture, s, 2048.0f - 320.0f, s.originY, 640.0f, s.height, true); // 4:3, bars when wide
         else
             renderer.clearBackdrop();
         movieShown = false;
@@ -219,7 +268,16 @@ namespace jc2
         flush2D();
         renderer.publishOverlay();
         renderer.endFrame();
-        renderer.beginFrame(s);
+        // The widescreen switch, read between frames (the window's settings may change it at any time).
+        const bool wide = g_widescreenQuery ? g_widescreenQuery() : g_wide;
+        if (wide != g_wide || !g_pictureAspectSet)
+        {
+            g_wide = wide;
+            if (g_pictureAspect)
+                g_pictureAspect(wide ? 16.0f / 9.0f : 0.0f);
+            g_pictureAspectSet = true;
+        }
+        renderer.beginFrame(screen());
     }
 
     void installDraw(Runtime &, bozo::port::Registry &r)
@@ -230,6 +288,7 @@ namespace jc2
         renderer.setStreamDraws(false);
         renderer.setPresentsAlone(true);
         renderer.beginFrame(screen());
+        r.registerFunction(kCameraUpdate, cameraUpdate);
         r.registerFunction(kMovieDisplay, movieDisplay);
         r.registerFunction(kMovieSprite, movieSprite);
         r.registerFunction(kMpegIsRefBuffEmpty, mpegIsRefBuffEmpty);

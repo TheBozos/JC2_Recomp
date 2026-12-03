@@ -41,6 +41,7 @@ namespace jc2
     void install(Runtime &, bozo::port::Registry &);
     void installAudio(bozo::libs::Libraries &, bool trace);
     void installDraw(Runtime &, bozo::port::Registry &);
+    void setWidescreenSource(bool (*query)(), void (*pictureAspect)(float));
     void installMeshes(Runtime &, bozo::port::Registry &);
     void installDebug(uint8_t *ram, std::function<void(const std::string &)> message);
     void requestScene(int scene, uint64_t atFrame);
@@ -197,6 +198,26 @@ static int run(int argc, char **argv)
     // A played run keeps its saves: the user folder's memory cards unless --card-dir names others.
     if (window && options.cardDir.empty())
         options.cardDir = bozo::app::userDirectory().string();
+    // The player's video settings (video.ini in the user folder, the F2 Video tab): window size and mode, render scale
+    // (the 3D's resolution), anti-aliasing, texture filtering and widescreen. A test run (--hidden) keeps the defaults
+    // and the environment (PS2X_WIDESCREEN), so a player's settings never change what a test sees.
+    if (window && !windowOptions.hidden)
+    {
+        bozo::app::video::offerWidescreen(true);
+        bozo::app::video::loadAtStartup(windowOptions.width, windowOptions.height);
+        windowOptions.videoSettings = true;
+        static bool startWide = bozo::app::video::edited().widescreen;
+        startWide = bozo::app::video::edited().widescreen;
+        jc2::setWidescreenSource(
+            []
+            {
+                const bozo::app::video::Shared shared = bozo::app::video::shared();
+                return shared.open ? shared.applied.widescreen : startWide;
+            },
+            bozo::app::setPictureAspect);
+    }
+    else if (window)
+        jc2::setWidescreenSource(nullptr, bozo::app::setPictureAspect);
 #endif
     options.realTime = window;
     options.gameTag = "SLUS-20309";

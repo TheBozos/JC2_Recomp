@@ -52,6 +52,7 @@
 
 namespace jc2
 {
+    bool widescreen(); // jc2_draw.cpp: the picture is 16:9 this frame
     std::shared_ptr<const bozo::render::Texture> decodeTim2Picture(const uint8_t *header, uint32_t palette, uint64_t key);
     size_t pictureCacheSize();
 
@@ -782,6 +783,14 @@ namespace jc2
             if (!camera || !lightSet)
                 return;
             const MaterialView material = currentMaterial(ram);
+            if (static const bool traceCamera = std::getenv("JC2_TRACE_CAMERA") != nullptr; traceCamera)
+            {
+                static std::set<uint32_t> seenCameras;
+                if (seenCameras.insert(camera).second)
+                    for (uint32_t off = 0x130; off < 0x3C0; off += 0x10)
+                        std::printf("[jc2:camera] %#x +%#x %g %g %g %g\n", camera, off, rf(ram, camera + off),
+                                    rf(ram, camera + off + 4), rf(ram, camera + off + 8), rf(ram, camera + off + 12));
+            }
             const Mat view = readMat(ram, camera + 0x130), projection = readMat(ram, camera + 0x170);
             const Mat clipM = readMat(ram, camera + 0x2F0);
             const float windX = rf(ram, camera + 0x380), windY = rf(ram, camera + 0x384);
@@ -1288,9 +1297,11 @@ namespace jc2
                     v.rgba = rgba;
                     return v;
                 };
-                const bozo::render::Vertex c = vtx(2048, 2048, f.centre), a = vtx(1728, 1936, f.corner),
-                                           b = vtx(2368, 1936, f.corner), d = vtx(2368, 2160, f.corner),
-                                           e = vtx(1728, 2160, f.corner);
+                // Widescreen: the corners at the wider picture's edges, so the fade covers it all.
+                const float half = widescreen() ? 320.0f * 4.0f / 3.0f : 320.0f, left = 2048 - half, right = 2048 + half;
+                const bozo::render::Vertex c = vtx(2048, 2048, f.centre), a = vtx(left, 1936, f.corner),
+                                           b = vtx(right, 1936, f.corner), d = vtx(right, 2160, f.corner),
+                                           e = vtx(left, 2160, f.corner);
                 const bozo::render::Vertex tris[12] = {c, a, b, c, b, d, c, d, e, c, e, a};
                 bozo::render::Renderer::instance().draw(m, identity, tris, 12);
             }
