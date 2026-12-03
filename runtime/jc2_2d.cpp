@@ -388,7 +388,18 @@ namespace jc2
                 // Not uploaded yet: the game's own drawer this once, as a tail call (its upload fills the GS records the
                 // quads read, marks the node and may wait: a stop there resumes inside the game's code). Drawn natively
                 // from the next frame on.
+                if (static const bool tracePictures = std::getenv("JC2_TRACE_PICTURES") != nullptr; tracePictures)
+                    std::printf("[jc2:picture] frame %llu: 0x%x part %u at (%d, %d) not uploaded (node %#x +0x20 %#x) from 0x%x\n",
+                                (unsigned long long)g_textFrame, a.id, a.part, a.x, a.y, node, r32(ram, node + 0x20), ra);
+                // Some nodes never get the uploaded bit (the speakers' portraits beside the dialogue boxes, resource
+                // 0xC6C in the arena lesson): the game's drawer uploads and packs them again every frame, and its
+                // packet (PATH3 GIF strips in buffer 1) is not drawn here. When the call returned and the bit is still
+                // clear, the picture is drawn natively from its records, which that call filled.
                 rt->functions.generated(kDrawPicture)(ram, ctx, rt);
+                if (static const bool tracePictures = std::getenv("JC2_TRACE_PICTURES") != nullptr; tracePictures)
+                    std::printf("[jc2:picture]   after the game's drawer: +0x20 %#x, pc %#x\n", r32(ram, node + 0x20), ctx->pc);
+                if (ctx->pc == ra && !(r32(ram, node + 0x20) & 1u) && (!g_filter.picture || g_filter.picture(a)))
+                    pictureQuads(ram, node, a);
                 return;
             }
             static bool warned = false;

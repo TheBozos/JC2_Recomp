@@ -1649,3 +1649,19 @@ Burn Hit in the Wind Forest battle (state s45900, `--win-battles`, frames 46590-
 - Tools: `JC2_DRAW_CENSUS=n`; `JC2_TRACE_FX=1` with `JC2_TRACE_DRAWS=n` lists every program C call and sprite of frame
   n (with the clipped ones, the camera and the record's TEX0), and the draw trace prints each part's light set;
   `JC2_DUMP_EFFECT_TEXTURES=dir` also writes program C's textures (c_record_n_wxh.rgba).
+
+## Against PS2 footage: the speakers' portraits (2026-12-03)
+
+In the arena lesson (footage 1210-1320 s; state s26200_arena_lesson) the PS2 shows the speaker's portrait left of the
+dialogue box: a framed picture with the head above the frame. The port drew the box and its text only.
+
+- The portrait is a picture like the others (0x161D50, resource 0xC6C part 0 at (0, 128), layer 7, from 0x161C90),
+  but its node never gets the uploaded bit (+0x20 bit 0): the game's drawer uploads it and packs it again every
+  frame. The port ran the game's drawer for nodes not yet uploaded and expected the bit afterwards; here its packet
+  (buffer 1, committed from 0x161F54: a DMA tag then PATH3 GIF strips, sprites at (0..224, 128..416) from GS pages
+  0x2120, 0x2140, 0x21C0) was the only draw, and the port does not draw that packet.
+- Native: when the game's drawer returns and the bit is still clear, `drawPicture` (jc2_2d.cpp) draws the picture
+  from its records, which that call filled. The frame is part of the picture. Battle and forest reference frames are
+  byte-identical.
+- `JC2_TRACE_PICTURES=1` also lists the pictures not uploaded and the bit after the game's drawer.
+
