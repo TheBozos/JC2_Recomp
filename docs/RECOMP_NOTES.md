@@ -1410,3 +1410,35 @@ The owner asked for video, cheats and quit in the game itself, "drawn completely
   picture goes 16:9 in the next frame), Cheats > Win battles On, Quit > Yes ends the run; Up from Video returns to
   Initialize and Up again to Adjust TV. Initialize's own dialog still opens and covers the port's buttons. The video
   rows other than Widescreen are not yet tried in a shown window.
+
+## The Wind Forest's drifting dust, and effect textures' alpha (2026-12-03)
+
+The "light spots" (program D mode 0x40 from 0x22E45C, record 0x89DBD0) were opt-in: drawn, they put a thick grainy
+veil over the whole view. A console capture of Wind Bound 3 (Almar's Guides, "Kahu in Wind Bound") shows no grain and
+no visible veil: its only see-through shapes are a foreground trunk's.
+
+- **What the effect is**: a pool of about 750 flat squares (x, y, z, size 2; the pool fills at 5 a frame from 20 on
+  arrival), 0 to 1.9 above the ground around the hero, vertex alpha 0x01..0x39. They sample page 0x3800 (CT32, 64 x 64,
+  TEX1 0x60: bilinear). The dust "motes" (mode 0x400 from 0x22E1C8, about 150) draw into that page first. Each is the
+  record 0x1960710's 64 x 64 4-bit grain cloud with a radial alpha fall-off, a quad growing to 44 pixels while it
+  fades. So: drifting dust clouds. The GS state matches the port's:
+  - The target (0x4326D0): FRAME FBP 0x1C0, FBW 1, CT32, FBMSK 0; a clear sprite of colour 0.
+  - The puffs: TEST 0x3310D (alpha GREATER 0x10, AFAIL RGB_ONLY, Z ALWAYS), ALPHA 0x44.
+  - The squares: TEST 0x31001 (alpha NEVER with AFAIL FB_ONLY, so blended into the frame with no depth), ALPHA 0x44.
+- **The fault, all effect textures**: `bozo::render::Texture::rgba` keeps the GS's alpha (0x80 opaque) and the
+  renderer scales it (the shader's 255/128). The port's own effect textures converted it to 0..255 first:
+  - the IPU frames (the water);
+  - the uploaded effect pictures (the forests' dust and sparkles);
+  - the rendered pages.
+  Every semi-transparent effect texel was drawn at double its alpha; opaque ones clamp, so the water looked right. All
+  four now keep the GS value, and the target rasteriser reads it as is.
+- **The puffs into the page** were sampled nearest. The record's TEX1 asks for bilinear both ways, and the target
+  rasteriser now follows it: the GS's bilinear, texel centres at +0.5, weights in 1/16ths.
+- **Result**: a faint, smooth dust veil that drifts. It lifts the frame's mean by about 4 levels, and the hero and the
+  plants stay clear under it. Drawn by default now: `JC2_RENDERED_EFFECTS=0` leaves it out. The dust's spawning differs
+  between runs, so two runs from one state are not pixel-identical in the Wind Forest.
+- **Traces**:
+  - `JC2_TRACE_TARGET=1` prints the target, its GS parameters and the puffs' sizes every 120 calls.
+  - `JC2_DUMP_EFFECT_TEXTURES=dir` also writes a target draw's source picture (`src_<record>`).
+  - `JC2_DUMP_EFFECT_LAST=1` rewrites each dump every frame.
+- Checked headless: Wind Bound 1 at 4:3 and 16:9, D001's water (texture alpha 0x80, drawn as before), the Water Forest.

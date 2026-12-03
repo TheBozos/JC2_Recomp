@@ -1580,7 +1580,7 @@ namespace jc2
                         for (uint32_t x = 0; x < 16; ++x)
                         {
                             const uint8_t *p = mb + (y * 16u + x) * 4u;
-                            const uint32_t a = std::min<uint32_t>(255u, uint32_t(p[3]) * 255u / 128u);
+                            const uint32_t a = p[3]; // the GS's alpha: Texture::rgba keeps it (0x80 opaque), the renderer scales it
                             texture->rgba[size_t(my * 16u + y) * w + mx * 16u + x] =
                                 uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | a << 24;
                         }
@@ -2007,7 +2007,7 @@ namespace jc2
                         const uint32_t raw = rawAt(*u, x, y);
                         uint32_t c = (psm == 0x13u || psm == 0x14u) ? (raw < palette.size() ? palette[raw] : 0u)
                                                                     : colour(raw, psm == 0u ? 0u : psm == 1u ? 1u : 2u);
-                        const uint32_t a = std::min<uint32_t>(255u, (c >> 24) * 255u / 128u);
+                        const uint32_t a = std::min<uint32_t>(255u, c >> 24); // the GS's alpha, as Texture::rgba keeps it
                         texture->rgba[size_t(y - py) * w + (x - px)] = (c & 0xFFFFFFu) | a << 24;
                     }
             g.serials = std::move(serials);
@@ -2104,15 +2104,17 @@ namespace jc2
             return &view;
         }
 
-        // A triangle into a target: ST interpolated (Q 1), the texture nearest and clamped, modulated by the vertex
-        // colour (0x80 = 1), the alpha test, then ALPHA's ((A - B) C >> 7) + D; the written alpha is the source's.
+        // A triangle into a target: ST interpolated (Q 1), the texture clamped, nearest or bilinear as the record's TEX1
+        // asks (the Wind Forest's dust puffs: bilinear both ways, which smooths their grain as they shrink), modulated
+        // by the vertex colour (0x80 = 1), the alpha test, then ALPHA's ((A - B) C >> 7) + D; the written alpha is the
+        // source's.
         struct TargetVertex
         {
             float x, y, u, v;
             uint32_t rgba;
         };
         void rasterTarget(RenderedPage &t, const uint32_t scissor[4], const TargetVertex tri[3],
-                          const bozo::render::Texture *texture, const bozo::render::Material &m)
+                          const bozo::render::Texture *texture, const bozo::render::Material &m, bool linear)
         {
             const float area = (tri[1].x - tri[0].x) * (tri[2].y - tri[0].y) - (tri[2].x - tri[0].x) * (tri[1].y - tri[0].y);
             if (std::fabs(area) < 1e-6f)
@@ -2137,12 +2139,35 @@ namespace jc2
                     {
                         const float u = w0 * tri[0].u + w1 * tri[1].u + w2 * tri[2].u;
                         const float v = w0 * tri[0].v + w1 * tri[1].v + w2 * tri[2].v;
-                        const int tx = std::clamp(int(u * texture->width), 0, int(texture->width) - 1);
-                        const int ty = std::clamp(int(v * texture->height), 0, int(texture->height) - 1);
-                        const uint32_t texel = texture->rgba[size_t(ty) * texture->width + tx];
+                        const int tw = int(texture->width), th = int(texture->height);
+                        uint32_t texel;
+                        if (linear)
+                        {
+                            // The GS's bilinear: texel centres at +0.5, the four neighbours clamped, weights in 1/16ths.
+                            const float fu = u * tw - 0.5f, fv = v * th - 0.5f;
+                            const int iu = int(std::floor(fu)), iv = int(std::floor(fv));
+                            const int wu = int((fu - iu) * 16.0f), wv = int((fv - iv) * 16.0f);
+                            auto at = [&](int x, int y) {
+                                return texture->rgba[size_t(std::clamp(y, 0, th - 1)) * tw + std::clamp(x, 0, tw - 1)];
+                            };
+                            const uint32_t t00 = at(iu, iv), t10 = at(iu + 1, iv), t01 = at(iu, iv + 1),
+                                           t11 = at(iu + 1, iv + 1);
+                            texel = 0;
+                            for (int c = 0; c < 4; ++c)
+                            {
+                                auto ch = [&](uint32_t t) { return int((t >> (8 * c)) & 0xFFu); };
+                                const int top = ch(t00) * (16 - wu) + ch(t10) * wu, bottom = ch(t01) * (16 - wu) + ch(t11) * wu;
+                                texel |= uint32_t((top * (16 - wv) + bottom * wv) >> 8) << (8 * c);
+                            }
+                        }
+                        else
+                        {
+                            const int tx = std::clamp(int(u * tw), 0, tw - 1), ty = std::clamp(int(v * th), 0, th - 1);
+                            texel = texture->rgba[size_t(ty) * tw + tx];
+                        }
                         for (int c = 0; c < 3; ++c)
                             src[c] = std::min<uint32_t>(255u, ((texel >> (8 * c)) & 0xFFu) * src[c] >> 7);
-                        const uint32_t ta = ((texel >> 24) * 128u + 127u) / 255u; // back to the GS's 0..0x80
+                        const uint32_t ta = texel >> 24; // the GS's alpha (0x80 = 1)
                         src[3] = ta * src[3] >> 7;
                     }
                     if (m.alphaTest && src[3] < m.alphaRef)
@@ -2269,15 +2294,15 @@ namespace jc2
                     if (view)
                         draw.texture = view->texture;
                 }
-                // A page drawn by the game (the Wind Forest's light spots sample its dust motes' target): the result is
-                // a haze over the whole view, not yet checked against the console's; JC2_RENDERED_EFFECTS=1 draws it.
+                // A page drawn by the game (the Wind Forest's drifting dust samples its dust puffs' target): drawn;
+                // JC2_RENDERED_EFFECTS=0 leaves it out.
                 static const bool renderedEffects = [] {
                     const char *v = std::getenv("JC2_RENDERED_EFFECTS");
-                    return v && v[0] == '1';
+                    return !v || v[0] != '0';
                 }();
                 if (view && !std::strcmp(source, "rendered") && !renderedEffects)
                 {
-                    notDrawn("samples a rendered page (JC2_RENDERED_EFFECTS=1 to draw)");
+                    notDrawn("samples a rendered page (JC2_RENDERED_EFFECTS=0)");
                     return;
                 }
                 if (!draw.texture && (r64(ram, record + 0x20) & 0x3FFFu) == kAnimationPage)
@@ -2577,6 +2602,57 @@ namespace jc2
                                                  r32(ram, target + 0x20)};
                     if (!fbw || scissor[2] >= 1024u || scissor[3] >= 1024u)
                         return;
+                    if (const char *dir = std::getenv("JC2_DUMP_EFFECT_TEXTURES"); dir && draw.texture)
+                    {
+                        static std::set<uint32_t> once;
+                        if (once.insert(record).second)
+                        {
+                            char name[512];
+                            std::snprintf(name, sizeof name, "%s/src_%08x_%ux%u.rgba", dir, record, draw.texture->width,
+                                          draw.texture->height);
+                            if (FILE *f = std::fopen(name, "wb"))
+                            {
+                                std::fwrite(draw.texture->rgba.data(), 4, draw.texture->rgba.size(), f);
+                                std::fclose(f);
+                            }
+                            std::fprintf(stderr, "[jc2:target] %u quads, uv %.3f..%.3f %.3f..%.3f, first (%.1f %.1f %.1f %.1f) "
+                                                 "colour %08x, clear %08x, ALPHA %#x, source %s\n",
+                                         count, u0, u1, v0, v1, rf(ram, buffer), rf(ram, buffer + 4), rf(ram, buffer + 8),
+                                         rf(ram, buffer + 12), colourAt(buffer + 16),
+                                         r32(ram, target + 0x30) | r32(ram, target + 0x34) << 8 |
+                                             r32(ram, target + 0x38) << 16 | r32(ram, target + 0x3C) << 24,
+                                         gsWords[0], source);
+                        }
+                    }
+                    if (std::getenv("JC2_TRACE_TARGET"))
+                    {
+                        static uint32_t calls = 0;
+                        if (calls++ % 120u == 0u)
+                        {
+                            float w0 = 1e9f, w1 = 0, x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+                            uint32_t a0 = 255, a1 = 0;
+                            for (uint32_t i = 0; i < count; ++i)
+                            {
+                                const uint32_t q = buffer + i * 32u;
+                                w0 = std::min(w0, rf(ram, q + 8)), w1 = std::max(w1, rf(ram, q + 8));
+                                x0 = std::min(x0, rf(ram, q)), x1 = std::max(x1, rf(ram, q));
+                                y0 = std::min(y0, rf(ram, q + 4)), y1 = std::max(y1, rf(ram, q + 4));
+                                a0 = std::min(a0, colourAt(q + 16) >> 24), a1 = std::max(a1, colourAt(q + 16) >> 24);
+                            }
+                            std::fprintf(stderr, "[jc2:target] call %u: %u quads, half width %.1f..%.1f, x %.0f..%.0f y %.0f..%.0f, alpha %u..%u\n",
+                                         calls, count, w0, w1, x0, x1, y0, y1, a0, a1);
+                            std::fprintf(stderr, "[jc2:target] at %#x:", target);
+                            for (uint32_t k = 0; k < 0x40u; k += 4)
+                                std::fprintf(stderr, " %x", r32(ram, target + k));
+                            std::fprintf(stderr, "; GS params at %#x:", gs);
+                            for (uint32_t k = 0; k < 0x40u && gs; k += 4)
+                                std::fprintf(stderr, " %x", r32(ram, gs + k));
+                            std::fprintf(stderr, "\n");
+                        }
+                    }
+                    // TEX1 (the record's +0x28): MMAG bit 5 and MMIN bits 6..8 (1 LINEAR); no mipmaps here.
+                    const uint32_t tex1 = record ? r32(ram, record + 0x28) : 0u;
+                    const bool linear = (tex1 & 0x20u) && ((tex1 >> 6) & 7u) == 1u;
                     RenderedPage &page = g_renderedPages[fbp * 32u];
                     page.width = fbw * 64u, page.height = scissor[3] + 1u;
                     page.rgba.assign(size_t(page.width) * page.height * 4u, 0);
@@ -2602,8 +2678,8 @@ namespace jc2
                             tv[k] = {corners[k][0], corners[k][1], mapped.u, mapped.v, c};
                         }
                         const TargetVertex a[3] = {tv[0], tv[1], tv[2]}, b[3] = {tv[1], tv[2], tv[3]};
-                        rasterTarget(page, scissor, a, draw.texture.get(), m);
-                        rasterTarget(page, scissor, b, draw.texture.get(), m);
+                        rasterTarget(page, scissor, a, draw.texture.get(), m, linear);
+                        rasterTarget(page, scissor, b, draw.texture.get(), m, linear);
                     }
                     auto texture = std::make_shared<bozo::render::Texture>();
                     texture->width = page.width, texture->height = page.height;
@@ -2611,7 +2687,7 @@ namespace jc2
                     for (size_t p = 0; p < texture->rgba.size(); ++p)
                     {
                         const uint8_t *s = &page.rgba[p * 4];
-                        const uint32_t alpha = std::min<uint32_t>(255u, uint32_t(s[3]) * 255u / 128u);
+                        const uint32_t alpha = s[3]; // the GS's alpha, as Texture::rgba keeps it
                         texture->rgba[p] = uint32_t(s[0]) | uint32_t(s[1]) << 8 | uint32_t(s[2]) << 16 | alpha << 24;
                     }
                     texture->key = 0x3900000000000000ull | fbp * 32u;
@@ -2660,7 +2736,7 @@ namespace jc2
                 // JC2_DUMP_EFFECT_TEXTURES=dir: each effect texture once, as raw RGBA (record_wxh.rgba).
                 static const char *dumpDir = std::getenv("JC2_DUMP_EFFECT_TEXTURES");
                 static std::set<uint32_t> dumped;
-                if (dumpDir && draw.texture && dumped.insert(record).second)
+                if (dumpDir && draw.texture && (dumped.insert(record).second || std::getenv("JC2_DUMP_EFFECT_LAST")))
                 {
                     char name[512];
                     std::snprintf(name, sizeof name, "%s/%08x_%ux%u.rgba", dumpDir, record, draw.texture->width,
