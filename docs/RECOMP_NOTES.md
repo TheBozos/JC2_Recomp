@@ -1665,3 +1665,15 @@ dialogue box: a framed picture with the head above the frame. The port drew the 
   byte-identical.
 - `JC2_TRACE_PICTURES=1` also lists the pictures not uploaded and the bit after the game's drawer.
 
+## Against PS2 footage: the tutorial, the hatching and the naming screen (2026-12-03)
+
+- Training Forests 1 and 2 (footage 643-958 s; states s284690_wormhole, s291580_wormhole_s1) and the first hatching
+  in the Room of Life (1062-1083 s; s16200_hatch: the glowing pod, the pod opening in rays, the white-out, the mist
+  round the newborn) match the PS2.
+- The naming screen after the hatch (1090-1102 s; s19200_after_hatch) sits on a navy sky fading to blue behind the
+  stars on the PS2; the port's was black. 0x2C2FA0 writes a plain GS packet into buffer 0, as the results screen
+  does: a DMA tag, DIRECT 12, A+D FRAME, XYOFFSET, SCISSOR, TEST 0x51001, then a Gouraud strip over the field from
+  (0, 11, 28) at the top to (49, 60, 84) at the bottom. Its start stays in s5; 0x13DCA0 closes it from 0x2C359C.
+  `bufferEnd0` (jc2_draw.cpp) draws it under the frame's 3D like the results' backdrop.
+- The footage in this part fills the whole video frame: the 4:3 crop (x 0.125-0.875) cuts its sides.
+
