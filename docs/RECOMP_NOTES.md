@@ -444,6 +444,14 @@ crossings a second, 0.02 % of samples at full scale).
 
 Result: the intro story (`ADV0.PSS`) plays in the window at 60 frames/s with its music; `--wav FILE` records the mixer.
 Still to check: the title part and START, the other movies (`ADV1`, `ADV2`, the beast movies), the skip.
+- The skip (2026-12-03): START during the intro (`700:START/4`) left the boot black for good since chapter 17's
+  `sceMpegIsRefBuffEmpty` fix (5ff0af1), which answers from sceMpegIsEnd: a skipped movie's stream never ends, so the
+  movie update stayed in state 2 (0x20EAB4 waits on it through 0x153370) and the title never came. The skip is
+  0x20EB90 -> 0x153110(player): flags = (flags & 0x1F) | 0x400 while the picture thread runs (0x100); the thread
+  then stops and leaves 0x81F, the 0x400 gone, so the close check cannot see it. 0x153110 is native now
+  (runtime/jc2_draw.cpp) and also sets libmpeg's `aborted` (BozoEngine: sceMpegIsEnd answers 1 until the next
+  sceMpegCreate). Cold boot, START at 700, START at 1000, Down, Cross (Continue), Cross (slot), Cross: the
+  Throne Room save from the hub loads (card copied in creation order: build/scratch/tools/cardcopy.sh).
 BozoEngine note: its `sceMpegCreate` writes TMB addresses (0x1717BC, 0x171800: JC2 code bytes, harmless here); to
 be made port-neutral upstream.
 
@@ -528,7 +536,10 @@ Mapped from a RAM dump of the first scene and the disc (subagent analysis, `buil
   last one's w: the starting winding), then per vertex position V3-32, s/t V2-32, normal V4-16 (1.15), weights /
   colour V4-8; MSCNT. One triangle strip a batch.
 - **Builders**: static 0x148EA0 -> 0x149350(context) per node -> per item 0x149CE0(packet, material) and
-  0x14AA30(packet, submesh); skinned 0x14ADD0 -> 0x14B230(instance, context) -> 0x14BC00(instance, packet, material
+  0x14AA30(packet, submesh); an untextured material (call site 0x149AEC) and the first pass of a two-pass one
+  (0x1499BC) get 0x14A440(packet, material) instead, a shorter packet (TEST, ALPHA and the GIF tag's PRIM, no TEX0),
+  which the port has to hook too (`staticMaterialPlain`) or the part draws under the previous part's material;
+  skinned 0x14ADD0 -> 0x14B230(instance, context) -> 0x14BC00(instance, packet, material
   copy) and 0x14C450(instance, packet, submesh record +0x30 chain). Context: +0 camera, +4 light set, +0x10 the node's
   world matrix. Camera: +0x130 V, +0x170 P, +0x2F0 clip, +0x380 (winding -1, 1, fog 1000, 0.51). Light set: +0xB0
   colours + ambient, +0xF0 directions. Bone palettes: actor (0x1C5ECE0 + 0x600 k, +0 the instance) +0x1E0 set A,
@@ -1677,3 +1688,29 @@ dialogue box: a framed picture with the head above the frame. The port drew the 
   `bufferEnd0` (jc2_draw.cpp) draws it under the frame's 3D like the results' backdrop.
 - The footage in this part fills the whole video frame: the 4:3 crop (x 0.125-0.875) cuts its sides.
 
+
+## Against PS2 footage: the Room of Life's floating orbs (2026-12-03, solved: see the end)
+
+Footage 1118-1124 s (state s22600_rol_after_hatch): each orb is a white disc the size of the port's inner sphere in a
+green glow, with no shell around it. The port draws a black ball (the outer sphere) in a teal glow.
+
+- Each orb is two parts of res 2857 under the room's material (flags 0x28, PRIM 0x3C, ALPHA 0xA = Cs, TEST 0x50000,
+  bank 0 slot 0 picture 0: a 128x128 PSMT8 dark stone, TBP 0x2E90, CBP 0x2DE0). Inner chains 0x17b4610, 0x17b5c00...
+  (23-27 triangles); outer 0x17b4e80, 0x17b6470... (39-40). The halos are separate additive parts (0x17c4d50..., flags
+  0x4030, ALPHA 0x48).
+- The orbs' batches carry neither texture coordinates nor (inner) normals: strip words 0x1 (inner) and 0x4/0x5 (outer),
+  where the rest of the room has 0x6/0x7. Their own GIF tags have PRIM 0x2C (inner) and 0x6C (outer: TME off, ABE on).
+- Program B does not send the batch's PRIM: its tag's y/z words come from VU[56], unpacked by the material packet
+  (0x149CE0: UNPACK V4-32 x9 to 51), so the GS gets the material's 0x3C. ST (vertex qword +1) and the inner sphere's
+  normal (+2) are whatever an earlier batch left in VU memory. The packet always writes ALPHA_1 from material +0x38.
+- Drawing the PRIM 0x2C/0x6C strips untextured, and leaving the 0x6C ones out, looks like the footage (white cores in
+  green glows), but the code above says the console draws them textured and opaque. With a dark stone picture no texel
+  gives white, so something else differs: picture 0's contents or palette in GS memory when the orbs draw, or a mip
+  level (0x149350 sets TEX1 from record +0x28 with K from the camera distance). The per-frame uploads (0x2400 CLUT,
+  0x2420 256x256) do not touch 0x2E90 or 0x2DE0. Not changed; the draw trace now prints each object's sections and
+  its strips' words and PRIMs.
+- **Solved** (the hub's candle flames, checked in a PCSX2 GS dump): the orbs' parts are untextured materials, which
+  the builder sends through 0x14A440, not 0x149CE0. The port only hooked 0x149CE0, so these parts kept the previous
+  part's material (here the room's). With 0x14A440 hooked, the flames' white cores (res 2860: an opaque white ball,
+  flags 0x4009, PRIM 0x2C, ALPHA 0xA, TEST 0x50000, in an additive orange one, 0x4018, PRIM 0x6C, ALPHA 0x48) and the
+  orbs' white cores in green glows draw as in PCSX2 (both checked side by side). The draw trace prints each part's material and its ALPHA.

@@ -9,6 +9,7 @@
 // The display side is native: the picture is read from the game's slot (RGBA32 in 16 x 16 macroblocks, column-major,
 // as libmpeg wrote it) and shown as the renderer's backdrop; the slot is released at once, as the GIF end would. The
 // sound stays the game's own: its PCM callback, its audio decoder and the compiled M2SOUND/LIBSD driver.
+#include "bozo/libs/libraries.h"
 #include "bozo/port.h"
 #include "bozo/render/renderer.h"
 #include <cstdint>
@@ -177,7 +178,7 @@ namespace jc2
         // for it after the picture thread ends (0x20EAB4, state 2 to 3) before closing the movie. With BozoEngine's
         // decoder nothing keeps that word of the work area, so the answer was whatever the memory held (chapter 17's
         // anime cut found 0x1349CA0 there and never closed). The decoder's reference pictures are all out once the
-        // stream has ended and every picture was delivered: sceMpegIsEnd's answer.
+        // stream has ended and every picture was delivered: sceMpegIsEnd's answer (1 for a skipped movie, below).
         constexpr uint32_t kMpegIsRefBuffEmpty = 0x00118118u;
         constexpr uint32_t kMpegIsEnd = 0x00118108u;
         void mpegIsRefBuffEmpty(uint8_t *, R5900Context *ctx, Runtime *rt)
@@ -185,6 +186,24 @@ namespace jc2
             const uint32_t ra = ctx->r[31].uw[0];
             bozo::port::callLibrary(rt, ctx, kMpegIsEnd);
             ctx->pc = ra;
+        }
+
+        // 0x153110(player): the skip (START, through 0x20EB90). While the picture thread runs (flag 0x100) and no abort
+        // is pending, flags = (flags & 0x1F) | 0x400; the thread then stops and leaves 0x800, the 0x400 gone. Native, and
+        // libmpeg told the playback was aborted, so sceMpegIsEnd answers 1: the stream of a skipped movie never ends, and
+        // the boot stayed black after skipping the intro (the movie never closed, the title never came).
+        constexpr uint32_t kPlayerAbort = 0x00153110u;
+        void playerAbort(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            const uint32_t player = ctx->r[4].uw[0];
+            const uint32_t flags = read32(ram, player);
+            if ((flags & 0x100u) && !(flags & 0x400u))
+            {
+                const uint32_t aborted = (flags & 0x1Fu) | 0x400u;
+                std::memcpy(ram + (player & 0x1FFFFFFu), &aborted, 4);
+                bozo::port::libraries(rt).mpeg.aborted = true;
+            }
+            ctx->pc = ctx->r[31].uw[0];
         }
 
         // The IPU feeder's work: none (the decoder has the bitstream from the demux). nodata returns, as viBufAddDMA does
@@ -360,6 +379,7 @@ namespace jc2
         r.registerFunction(kMovieDisplay, movieDisplay);
         r.registerFunction(kMovieSprite, movieSprite);
         r.registerFunction(kMpegIsRefBuffEmpty, mpegIsRefBuffEmpty);
+        r.registerFunction(kPlayerAbort, playerAbort);
         r.registerFunction(kViBufAddDma, ipuFeederIdle);
         r.registerFunction(kViBufStopDma, ipuFeederIdle);
         r.registerFunction(kViBufRestartDma, ipuFeederIdle);

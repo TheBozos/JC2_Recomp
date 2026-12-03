@@ -636,6 +636,7 @@ namespace jc2
         // ---- The draws ----
         constexpr uint32_t kStaticBuilder = 0x00149350u;  // (context, ...): one node's parts
         constexpr uint32_t kStaticMaterial = 0x00149CE0u; // (packet, material, ...)
+        constexpr uint32_t kStaticMaterialPlain = 0x0014A440u; // (packet, material, ...): untextured / first pass
         constexpr uint32_t kStaticCall = 0x0014AA30u;     // (packet, submesh)
         constexpr uint32_t kSkinnedBuilder = 0x0014B230u; // (instance, context)
         constexpr uint32_t kSkinnedMaterial = 0x0014BC00u; // (instance, packet, material copy, ...)
@@ -665,6 +666,16 @@ namespace jc2
             g_material = ctx->r[5].uw[0];
             g_materialIsCopy = false;
             rt->functions.generated(kStaticMaterial)(ram, ctx, rt);
+        }
+        // 0x14A440(packet, material, ...): the builder's other material packet (TEST and ALPHA, no TEX0), for an
+        // untextured material (0x149AEC) and the first of a two-pass material's passes (0x1499BC). Without it the part
+        // drew under the previous part's material: the hub's candle flames lost their white cores (res 2860: an
+        // opaque white ball, flags 0x4009, in an additive orange one, 0x4018, under the textured halo's material).
+        void staticMaterialPlain(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            g_material = ctx->r[5].uw[0];
+            g_materialIsCopy = false;
+            rt->functions.generated(kStaticMaterialPlain)(ram, ctx, rt);
         }
         void skinnedMaterial(uint8_t *ram, R5900Context *ctx, Runtime *rt)
         {
@@ -1072,6 +1083,19 @@ namespace jc2
                         x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
                     }
                 }
+                // The object's sections and its first strips' words (bit 1 UV, bit 2 normals, bit 3 colour) and
+                // batch PRIMs (the GIF tag's: program B sends the material's PRIM, VU[56], instead).
+                std::printf("[jc2:draw]   chain %#x material %#x (alpha %#llx) sections: nrm %u uv %u; strip words", chain,
+                            g_materialIsCopy ? 0u : g_material, (unsigned long long)material.alpha,
+                            nrmSection ? nrmSection->size : 0u, uvSection ? uvSection->size : 0u);
+                {
+                    packs::StripCursor words(*object);
+                    packs::StripHeader h;
+                    const uint8_t *vv;
+                    for (int n = 0; n < 4 && words.next(h, vv); ++n)
+                        std::printf(" %#x/prim %#x", h.material, h.prim);
+                }
+                std::printf("\n");
                 std::printf("[jc2:draw]   lights %#x:", lightSet);
                 for (int k = 0; k < 16; ++k)
                     std::printf(" %.2f", rf(ram, lightSet + 0xB0 + 4 * k));
@@ -3501,6 +3525,7 @@ namespace jc2
             return;
         r.registerFunction(kStaticBuilder, staticBuilder);
         r.registerFunction(kStaticMaterial, staticMaterial);
+        r.registerFunction(kStaticMaterialPlain, staticMaterialPlain);
         r.registerFunction(kStaticCall, staticCall);
         r.registerFunction(kSkinnedBuilder, skinnedBuilder);
         r.registerFunction(kSkinnedMaterial, skinnedMaterial);
