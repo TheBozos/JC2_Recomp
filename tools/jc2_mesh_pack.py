@@ -18,6 +18,7 @@ its colour (static, 0x80 = 1.0) or its four bone weights (skinned, /255). Sectio
   python -I tools/jc2_mesh_pack.py <game dir> <out.pack> [jobs]
 """
 from concurrent.futures import ProcessPoolExecutor
+import multiprocessing
 from pathlib import Path
 import hashlib
 import mmap
@@ -130,7 +131,9 @@ def main(game, out, jobs='4'):
     res.add_object(0).add_section('RES ', b''.join(struct.pack('<4I', rid, off, n, order[name])
                                                    for rid, off, n, name in index))
     failed, objects, vertices = [], 0, 0
-    with ProcessPoolExecutor(max_workers=int(jobs)) as pool:
+    # POSIX: fork, not Python 3.14's default forkserver, whose Unix socket fails in a TMPDIR on a Windows drive (WSL).
+    context = multiprocessing.get_context('fork') if os.name == 'posix' else None
+    with ProcessPoolExecutor(max_workers=int(jobs), mp_context=context) as pool:
         results = dict((name, (conv, err)) for name, conv, err in
                        pool.map(_job, ((n, unique[n]) for n in names), chunksize=4))
     for name in names:

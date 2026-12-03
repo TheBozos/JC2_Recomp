@@ -95,6 +95,14 @@ namespace jc2
             if (!width || !height || width > 2048 || height > 2048 || imageType < 1 || imageType > 5)
                 return nullptr;
             const uint8_t *pixels = h + header, *clut = pixels + imageBytes;
+            if (static const bool traceTim2 = std::getenv("JC2_TRACE_TIM2") != nullptr; traceTim2)
+            {
+                static std::set<uint64_t> seen;
+                if (seen.insert(key).second)
+                    std::fprintf(stderr, "[jc2:tim2] key %#llx: %ux%u image type %u, clut type %#x, %u colours, format %#x, GS TEX0 %016llx\n",
+                                 (unsigned long long)key, width, height, imageType, clutType, colours, h[16],
+                                 (unsigned long long)(uint64_t(get32(h + 0x18)) | uint64_t(get32(h + 0x1C)) << 32));
+            }
             // Direct colour (no CLUT): type 1 16-bit (A1B5G5R5), 2 24-bit, 3 32-bit (alpha 0x80 = 1.0).
             if (imageType <= 3)
             {
@@ -116,13 +124,13 @@ namespace jc2
                     if (imageType == 1)
                     {
                         const uint16_t v = get16(p);
-                        c = (v & 31) * 255 / 31 | ((v >> 5 & 31) * 255 / 31) << 8 | ((v >> 10 & 31) * 255 / 31) << 16 |
-                            (v & 0x8000u ? 0xFF000000u : 0u);
+                        c = (v & 31) << 3 | (v >> 5 & 31) << 11 | (v >> 10 & 31) << 19 |
+                            (v & 0x8000u ? 0x80000000u : 0u);
                     }
                     else if (imageType == 2)
-                        c = p[0] | p[1] << 8 | p[2] << 16 | 0xFF000000u;
+                        c = p[0] | p[1] << 8 | p[2] << 16 | 0x80000000u;
                     else
-                        c = p[0] | p[1] << 8 | p[2] << 16 | std::min(255u, uint32_t(p[3]) * 2u) << 24;
+                        c = p[0] | p[1] << 8 | p[2] << 16 | uint32_t(p[3]) << 24;
                     texture->rgba[i] = c;
                 }
                 texture->key = 0x4A43320000000000ull ^ key;
@@ -133,6 +141,10 @@ namespace jc2
             }
             // Picture format 0x30 (a room's pictures): 8-bit pixels in the GS's own order, 16 x 16 blocks.
             const bool swizzled = (h[16] & 0x30u) == 0x30u && width % 16 == 0 && height % 16 == 0;
+            // Picture format 0x10 with 4-bit pixels (effects' sparkles and glows): uploaded to the GS as PSMCT16 at half
+            // the width and half the height, then read as PSMT4, so the bytes are the 16-bit picture's GS order.
+            const bool swizzled4 = imageType == 4 && (h[16] & 0x30u) == 0x10u && width % 32 == 0 && height % 16 == 0 &&
+                                   imageBytes >= uint32_t(width) * height / 2u;
             const size_t clutBytes = (clutType & 0x1F) == 1 ? colours * 2u : (clutType & 0x1F) == 2 ? colours * 3u : colours * 4u;
             const uint64_t check = fnv(pixels, imageBytes, fnv(clut, clutBytes));
             Picture &cached = pictures[{key, paletteIndex}];
@@ -147,18 +159,18 @@ namespace jc2
                 if ((clutType & 0x1F) == 1)
                 {
                     const uint16_t c = get16(clut + 2 * (start + i));
-                    const uint32_t r = (c & 31) * 255 / 31, g = (c >> 5 & 31) * 255 / 31, b = (c >> 10 & 31) * 255 / 31;
-                    palette[i] = r | g << 8 | b << 16 | (c & 0x8000u ? 0xFF000000u : 0u);
+                    const uint32_t r = (c & 31) << 3, g = (c >> 5 & 31) << 3, b = (c >> 10 & 31) << 3; // the GS widens 5 bits by << 3
+                    palette[i] = r | g << 8 | b << 16 | (c & 0x8000u ? 0x80000000u : 0u);
                 }
                 else if ((clutType & 0x1F) == 2)
                 {
                     // CT24: three bytes a colour, opaque (TEXA's TA0, 0x80).
                     const uint8_t *c = clut + 3 * (start + i);
-                    palette[i] = c[0] | c[1] << 8 | c[2] << 16 | 0xFF000000u;
+                    palette[i] = c[0] | c[1] << 8 | c[2] << 16 | 0x80000000u;
                 }
                 else
                 {
-                    const uint32_t c = get32(clut + 4 * (start + i)), a = std::min(255u, (c >> 24) * 2u);
+                    const uint32_t c = get32(clut + 4 * (start + i)), a = c >> 24;
                     palette[i] = (c & 0xFFFFFFu) | a << 24;
                 }
             }
@@ -168,6 +180,50 @@ namespace jc2
                 for (uint32_t i = 0; i < 256; ++i)
                     linear[i] = palette[(i & 0xE7u) | ((i & 8u) << 1) | ((i & 0x10u) >> 1)];
                 palette.swap(linear);
+            }
+            std::vector<uint8_t> indices4;
+            if (swizzled4)
+            {
+                // The GS memory the upload writes (pages of 8 KB, as many across as the picture needs).
+                const uint32_t across = (width + 127u) / 128u, down = (height + 127u) / 128u;
+                std::vector<uint8_t> gs(size_t(across) * down * 8192u, 0);
+                static constexpr uint8_t block16[8][4] = {{0, 2, 8, 10},     {1, 3, 9, 11},     {4, 6, 12, 14},
+                                                          {5, 7, 13, 15},    {16, 18, 24, 26},  {17, 19, 25, 27},
+                                                          {20, 22, 28, 30},  {21, 23, 29, 31}};
+                static constexpr uint8_t column16[2][16] = {{0, 2, 8, 10, 16, 18, 24, 26, 1, 3, 9, 11, 17, 19, 25, 27},
+                                                            {4, 6, 12, 14, 20, 22, 28, 30, 5, 7, 13, 15, 21, 23, 29, 31}};
+                const uint32_t w16 = width / 2u, h16 = height / 2u;
+                for (uint32_t y = 0; y < h16; ++y)
+                    for (uint32_t x = 0; x < w16; ++x)
+                    {
+                        const size_t at = (size_t((y >> 6) * across + (x >> 6)) << 13) +
+                                          block16[(y >> 3) & 7u][(x >> 4) & 3u] * 256u + ((y >> 1) & 3u) * 64u +
+                                          column16[y & 1u][x & 15u] * 2u;
+                        std::memcpy(&gs[at], pixels + (size_t(y) * w16 + x) * 2u, 2);
+                    }
+                // Read as PSMT4: blocks of 32 x 16 pixels, columns of 32 x 4 (nibble addresses).
+                static constexpr uint8_t block4[8][4] = {{0, 2, 8, 10},    {1, 3, 9, 11},    {4, 6, 12, 14},
+                                                         {5, 7, 13, 15},   {16, 18, 24, 26}, {17, 19, 25, 27},
+                                                         {20, 22, 28, 30}, {21, 23, 29, 31}};
+                auto column4 = [](uint32_t x, uint32_t y) {
+                    // The GS's PSMT4 column table (16 x 32 nibble addresses) from its pattern: four columns of 32 x 4
+                    // in a block, the odd columns' word halves swapped (checked against the full table).
+                    const uint32_t col = (y >> 2) & 3u, r = y & 3u;
+                    static const uint32_t wordA[8] = {0, 1, 4, 5, 8, 9, 12, 13}, wordB[8] = {2, 3, 6, 7, 10, 11, 14, 15};
+                    const bool lowHalf = ((r >> 1) ^ (col & 1u)) == 0; // rows 0-1 (even columns) use words 0-7 first
+                    const uint32_t group = x & 7u, half = (x >> 3) & 3u;
+                    const uint32_t w = (r & 1u ? wordB : wordA)[group] ^ (lowHalf ? 0u : 8u);
+                    const uint32_t nibble = half * 2u + (r >> 1);
+                    return col * 128u + w * 8u + nibble;
+                };
+                indices4.resize(size_t(width) * height);
+                for (uint32_t y = 0; y < height; ++y)
+                    for (uint32_t x = 0; x < width; ++x)
+                    {
+                        const size_t n = (size_t((y >> 7) * across + (x >> 7)) << 14) +
+                                         block4[(y >> 4) & 7u][(x >> 5) & 3u] * 512u + column4(x & 31u, y & 15u);
+                        indices4[size_t(y) * width + x] = (gs[n >> 1] >> ((n & 1u) * 4u)) & 15u;
+                    }
             }
             auto texture = std::make_shared<bozo::render::Texture>();
             texture->width = width;
@@ -190,7 +246,7 @@ namespace jc2
                         index = pixels[block + column + byte];
                     }
                     else
-                        index = imageType == 5 ? pixels[i] : (pixels[i / 2] >> (4 * (x & 1))) & 15u;
+                        index = imageType == 5 ? pixels[i] : swizzled4 ? indices4[i] : (pixels[i / 2] >> (4 * (x & 1))) & 15u;
                     texture->rgba[i] = index < palette.size() ? palette[index] : 0u;
                 }
             texture->key = 0x4A43320000000000ull ^ key ^ uint64_t(paletteIndex & 0xFFu) << 40;
@@ -357,6 +413,16 @@ namespace jc2
         // (16x16 cells, 4x4, "0123456789MP/Lv ": levels, HP/MP, the battle's experience), 4 and 5 two more.
         constexpr uint32_t kFontResources[6] = {0x625u, 0x626u, 0x627u, 0x628u, 0x629u, 0x62Au};
 
+        // A 64-bit seek (CDDATA.000 is past 2 GB): _fseeki64 on Windows, fseeko elsewhere.
+        int seek64(FILE *file, int64_t offset)
+        {
+#ifdef _WIN32
+            return _fseeki64(file, offset, SEEK_SET);
+#else
+            return fseeko(file, static_cast<off_t>(offset), SEEK_SET);
+#endif
+        }
+
         std::map<uint32_t, std::vector<uint8_t>> fonts; // resource id -> its TIM2 file
 
         const std::vector<uint8_t> &diskResource(uint32_t id)
@@ -374,7 +440,7 @@ namespace jc2
                     const uint32_t sector = get32(entry + 4), bytes = get32(entry + 8);
                     if (FILE *data = std::fopen((dir + "/CDDATA.000").c_str(), "rb"))
                     {
-                        if (bytes && bytes < 0x1000000u && _fseeki64(data, int64_t(sector) * 2048, SEEK_SET) == 0)
+                        if (bytes && bytes < 0x1000000u && seek64(data, int64_t(sector) * 2048) == 0)
                         {
                             out.resize(bytes);
                             if (std::fread(out.data(), 1, bytes, data) != bytes)
@@ -581,8 +647,12 @@ namespace jc2
                 uint32_t out = 0;
                 for (int k = 0; k < 4; ++k)
                 {
-                    const uint32_t channel = (((c >> (24 - 8 * k)) & 0xFFu) * ((mod >> (24 - 8 * k)) & 0xFFu)) >> 7;
-                    out |= std::min(channel, 255u) << (8 * k);
+                    uint32_t channel = std::min((((c >> (24 - 8 * k)) & 0xFFu) * ((mod >> (24 - 8 * k)) & 0xFFu)) >> 7, 255u);
+                    // An untextured fill's colour is the GS's output as is; the overlay reads vertex colours as
+                    // modulation (0x80 = 1.0), so the colour goes to that scale (alpha already is).
+                    if (k < 3)
+                        channel = (channel * 128u + 64u) / 255u;
+                    out |= channel << (8 * k);
                 }
                 return out;
             };

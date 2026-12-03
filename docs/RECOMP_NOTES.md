@@ -1138,7 +1138,8 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   princessvine used with the keyspore (state 1) or the main area's type 0x16 object, not tried at chapter 8 with the
   exits left to the game (the cheat's masks are saved in the states made with it).
 - The field menu shows Lv., Wt. and Reputation with no numbers: not yet known whether the save has none or the port
-  leaves a font slot undrawn ("text in font slot 3: not drawn yet" in the log).
+  leaves a font slot undrawn ("text in font slot 3: not drawn yet" in the log). (Fixed since, 2026-12-03: the menu
+  shows Lv., Wt., HP, MP, Reputation and the money; docs/screenshots/widescreen-menu.png.)
 - **Chapter 10** (`--chapter 10` from s323610_arena_ch8_ok, the hub menu's Throne Room): scene 59's event plays to
   its end: Kalma inside Kahu, the four Forest Orbs (Fire, Wind, Water, Earth) that open the Door of Spacetime, the
   Dark Lute; the King gives a License and opens the Kumari Gate, and the fairy joins ("Call me Nico."). Levant walks
@@ -1442,3 +1443,85 @@ no visible veil: its only see-through shapes are a foreground trunk's.
   - `JC2_DUMP_EFFECT_TEXTURES=dir` also writes a target draw's source picture (`src_<record>`).
   - `JC2_DUMP_EFFECT_LAST=1` rewrites each dump every frame.
 - Checked headless: Wind Bound 1 at 4:3 and 16:9, D001's water (texture alpha 0x80, drawn as before), the Water Forest.
+
+## The hatching's bands, looked at again (2026-12-03)
+
+- The three bands as the light burst fades (s16200_hatch, Cross every 80 frames, frame 17000) come from one part.
+  It is resource 3889's chain 0xDC6850, and leaving it out (`JC2_SKIP_CHAIN=dc6850`) shows the burst's light rays clean
+  under it.
+- That part is a ring of vertical panels around the egg: 40 quads, each drawn twice. Every panel samples the middle of
+  a 64 x 64 glow (UV 0.40..0.60). It is unlit, has no vertex colours (flags 0x4031) and uses additive ALPHA 0x48 with
+  vertex alpha 27. `JC2_TRACE_TRIS=dc6850` with `JC2_TRACE_DRAWS=800` prints its triangles.
+- The band edges are the panels' own edges (the left third ends at GS x 1936, a panel's column). The front and back
+  panels overlap a different number of times across the screen.
+- None of its triangles leaves the clip volume, so cutting versus dropping at the volume does not change it: tried,
+  the same frame.
+- The geometry, the colour and the blend all follow the game's data, so the console likely shows the same bands.
+  Left as is until a console frame of the hatching says otherwise.
+- Debug switches added: `JC2_SKIP_CHAIN=hex` leaves out a part by its chain address. `JC2_TRACE_TRIS=hex` prints that
+  part's triangles in the frame `JC2_TRACE_DRAWS` traces.
+
+## Linux build (2026-12-03, WSL Ubuntu 26.04, GCC 15)
+
+- **The build**: `build/linux`, configured with `-DJC2_WINDOW=ON` and SDL3 / ImGui from the local source trees (no
+  download). The engine needed no change: its Windows code is all behind `_WIN32`. JC2 needed three:
+  - `runtime/jc2_2d.cpp`: the font reader's `_fseeki64` is now a small `seek64` (`fseeko` off Windows).
+  - `tools/wrap_overlay.py`: VP2S_Recomp's `wrap_elf.py` was a fixed `D:/` path, so all 1,383 overlays failed in WSL
+    and the build still linked (the first run then faulted at 0x940590). The default is now the VP2S_Recomp checkout
+    next to this repository; `JC2_WRAP_ELF` still overrides it.
+  - `tools/jc2_mesh_pack.py`: Python 3.14's default forkserver binds a Unix socket in `TMPDIR`. With the temporary
+    files on a Windows drive (/mnt/d) that fails, so POSIX uses `fork`.
+- **Checked against the Windows build**: with the same state and frames, the headless runs end with the whole 32 MB
+  of RAM byte-identical. Three runs:
+  - 600 frames in the Throne Room;
+  - `--scene 0` into the Wind Forest, 1,550 frames;
+  - `--battle 19 --win-battles`, 2,000 frames.
+
+  The window build's `--hidden` captures match within rounding (WSL draws with llvmpipe): the Throne Room (mean
+  difference 0.12, no pixel over 8), a battle in 16:9 (0.15 % of pixels over 8, at edges) and Options > Cheats (none
+  over 8). The mesh pack is byte-identical.
+- **A shown window and its sound**: WSLg's X server has no DRI3, so Mesa drew on the CPU (llvmpipe). The game then ran
+  at 52-54 frames a second, made its sound slower than real time, and the sound crackled. Mesa's Direct3D 12 driver
+  (`GALLIUM_DRIVER=d3d12`, through `/dev/dxg`) draws on the GPU: 60 frames a second and, with `JC2_AUDIO_STATS=1`,
+  no underruns or drops over the loading screen and the Wind Forest. The Linux window build sets that driver itself
+  when `/dev/dxg` exists and `GALLIUM_DRIVER` is unset (that is, only in WSL). The "RDP Sink" device is WSLg's own,
+  with an 8 ms buffer.
+- Script: `build/scratch/lbuild.sh [ON] [reconfigure]` (cmake at `-j 4`, `nice`, `TMPDIR` on D:). Packages: the
+  README's Linux section; in this WSL they were installed as root (`wsl -u root`).
+
+## Transparency: box fills, 5-bit colours, and the effects' 4-bit pictures (2026-12-03)
+
+The owner saw squares that should be transparent on the loading screen and in an effect (the teleport flash on the
+ground when Kahu arrives in the Wind Forest).
+
+- **Box fills** (`jc2_2d.cpp` boxQuads): an untextured GS draw outputs its vertex colour as is. The engine's overlay
+  reads every vertex colour as modulation (0x80 = 1.0), so the loading screen's grey fill (box style 4, 0xC0C0C0)
+  came out white and the logo's grey background (CLUT entry 0xE318) showed as a square. The fill's colour now goes
+  to that scale (`c * 128 / 255`, within 1 of the GS). Every box fill is darker than before by the same token: the
+  menus' purple is now the game's (0x42345B), not twice it.
+- **5-bit colours**: the GS widens a 16-bit colour's channels by `<< 3` (24 -> 192), not `* 255 / 31` (197). The 2D
+  pictures (16-bit direct and CT16 CLUTs) now do the same, as the effect textures already did. With both fixes the
+  logo's background is 192 on a 191 fill.
+- **2D picture alpha** follows the GS: 16-bit and CT16 entries take 0x80 when bit 15 is set, else 0; 24-bit, 0x80;
+  32-bit, their own alpha. On this disc every CT16 entry has bit 15 set, so TEXA plays no part.
+- **4-bit pictures with format byte 0x10** (+0x10 of the TIM2 picture header): the bytes are a PSMCT16 upload at half
+  the width and half the height, read by the GS as PSMT4. They were decoded as linear 4-bit, so they came out as
+  scrambled stripes: the teleport's flash (resource 3322, chain 0x19902C0, a 64 x 64 star sparkle drawn Cs*As + Cd)
+  showed as a square of streaks. `decodePicture` now writes them to a scratch GS memory in PSMCT16 order and reads
+  them back in PSMT4 order (the PSMT4 column table as a formula, checked against the whole 16 x 32 table).
+- **The survey** (`build/scratch/tim2scan.py`, `tim2sheet.py`): every TIM2 in the ISO (1,963 files, 11,882 pictures),
+  counted by image type, format byte and CLUT type, then decoded as the port does and drawn over a checkerboard:
+
+  | Pixels | Format | CLUT | Pictures | |
+  |---|---|---|---|---|
+  | 4-bit | 0x10 | CT16 / CT24 / CT32 | 29 / 12 / 266 | the broken class, now right: glows, sparkles, rings, light streaks, the dungeon map's room pieces |
+  | 4-bit | 0 | CT16 / CT24 / CT32 | 977 / 2 / 182 | right (menus, items, effect sprites) |
+  | 8-bit | 0x30 | CT16 / CT24 / CT32 | 144 / 4,022 / 2,676 | right (rooms, unswizzled since 2026-11-16) |
+  | 8-bit | 0 | CT16 / CT24 / CT32 | 374 / 1,373 / 1,450 | right (characters, monsters, UI) |
+  | 24-bit / 32-bit direct | 0 | - | 5 / 246 | right |
+
+  The plain white squares in the 4-bit 0x10 CT16 class are real: every pixel is colour 0, opaque white, a flat
+  texture the game tints with vertex colour.
+- Debug switches: `JC2_TRACE_TIM2` (each picture decoded once: size, types, format byte, TEX0); `JC2_TRACE_TRIS=chain`
+  with `JC2_TRACE_DRAWS=n` also writes that chain's texture as `jc2_tris_WxH.rgba` (raw RGBA, GS alpha) in the
+  working directory; `JC2_SKIP_CHAIN=chain` leaves a part out.

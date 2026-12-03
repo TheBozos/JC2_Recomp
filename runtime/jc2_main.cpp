@@ -25,6 +25,9 @@
 #include "bozo/app/video_settings.h"
 #include "bozo/app/window.h"
 #include <filesystem>
+#if defined(__linux__)
+#include <unistd.h>
+#endif
 #endif
 
 struct Jc2Overlay
@@ -291,7 +294,9 @@ static int run(int argc, char **argv)
     bozo::app::FramePacer pacer;
     pacer.setPaced(window);
     bozo::app::DevicePad devices;
-    bozo::app::AudioDevice audio;
+    bozo::app::AudioOptions audioOptions;
+    audioOptions.stats = std::getenv("JC2_AUDIO_STATS") != nullptr; // queue, underruns and drops every 2 s
+    bozo::app::AudioDevice audio(audioOptions);
     if (window && options.padScript.empty())
         host.libraries().pad.input = &devices;
 #endif
@@ -438,6 +443,13 @@ static int run(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+#if defined(JC2_WITH_WINDOW) && defined(__linux__)
+    // WSL: its X server has no DRI3, so Mesa draws on the CPU (llvmpipe) unless told to use the GPU through Direct3D 12
+    // (/dev/dxg); the game then runs below 60 frames a second and its sound starves. A GALLIUM_DRIVER of the player's
+    // own is kept.
+    if (access("/dev/dxg", F_OK) == 0)
+        setenv("GALLIUM_DRIVER", "d3d12", 0);
+#endif
     try
     {
         return run(argc, argv);

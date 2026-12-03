@@ -30,7 +30,7 @@ no GS state machine and no IOP in between. The story has been played from the in
 the four Forests with their bosses and Orbs, Kalma's Dark Summoning and the anime cut that follows, the Forest of
 Darkness's four dark dungeons with their crystals, gates and bosses, then Lilith's Lair, Levant and the ending, all
 drawn natively from the game's own data (played with the debug battle cheat and teleports). Some
-effects are still being ported, one draw family at a time. Windows comes first, then Linux.
+effects are still being ported, one draw family at a time. It builds and runs on Windows and Linux.
 
 | Milestone | |
 |---|:---:|
@@ -48,7 +48,7 @@ effects are still being ported, one draw family at a time. Windows comes first, 
 | Forest and town effects (VU1 program D: water, rain, spores, fireflies, dust, motes, Nico's glow and trail; program E: the Fire Forest's heat haze; the Wind Forest's drifting dust, drawn into a texture page of its own) | 🔧 |
 | Debug teleport (`--scene`, `--warp`), battle launcher (`--battle`, `--battle-group`), story state (`--chapter`, `--subarea`...), `--win-battles` | ✅ |
 | Memory card saves (save at the hub, Continue from the title) | ✅ |
-| Linux build | ⏳ |
+| Linux build (headless runs match Windows byte for byte; checked in WSL) | ✅ |
 | Widescreen (16:9, wider view, HUD at the edges), higher internal resolution (render scale), video settings (in the game's Options page and F2) | ✅ |
 
 ✅ works · 🔧 in progress · ⏳ not reached yet
@@ -132,6 +132,8 @@ disc files (game/) ──► tools/jc2_bozo_prepare.py (code spans, entry points
 - `bsdtar` (libarchive) to extract the disc, Python 3
 - A CPU with AVX2
 - Your own copy of `SLUS-20309` (check the hash above)
+- [VP2S_Recomp](https://github.com/TheBozos/VP2S_Recomp) checked out next to this repository (its `tools/wrap_elf.py`
+  wraps the code overlays; `JC2_WRAP_ELF=<path to wrap_elf.py>` points elsewhere)
 
 ## Build and run
 
@@ -171,6 +173,20 @@ Build in an MSYS2 **UCRT64** shell, with MSYS2's GCC (MSVC is not supported for 
 ```bash
 pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,pkgconf,ffmpeg,libarchive,python} git
 ```
+
+### Linux
+
+Checked on Ubuntu 26.04 (GCC 15, in WSL). The packages, then the same commands as above:
+
+```bash
+sudo apt install cmake ninja-build pkg-config g++ python3 libarchive-tools libavcodec-dev libavutil-dev   libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxfixes-dev   libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libdrm-dev libgbm-dev libdecor-0-dev   libpulse-dev libasound2-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev libibus-1.0-dev
+```
+
+The X11, Wayland, OpenGL and audio headers are SDL3's: it is built from source with the window (`-DJC2_WINDOW=ON`).
+`jc2-headless` needs none of them. With the same save state and frames, the Linux and Windows builds end with the same
+game RAM, byte for byte. The window's pictures match to within rounding. In WSL the game draws on the GPU through
+Mesa's Direct3D 12 driver, which it picks itself there (`GALLIUM_DRIVER=d3d12`); on the CPU it ran below 60 frames
+a second and its sound crackled.
 
 ## Disc facts
 

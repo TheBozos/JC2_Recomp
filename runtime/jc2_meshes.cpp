@@ -1147,6 +1147,46 @@ namespace jc2
                     }
                 }
             }
+            // JC2_SKIP_CHAIN=hex: leave out the parts with that chain address (to find which part draws what).
+            static const uint32_t skipChain = [] {
+                const char *v = std::getenv("JC2_SKIP_CHAIN");
+                return v ? uint32_t(std::strtoul(v, nullptr, 16)) : 0u;
+            }();
+            if (skipChain && chain == skipChain)
+                return;
+            // JC2_TRACE_TRIS=hex: that chain's triangles on screen (frame x y), colour and UV, once per frame traced.
+            static const uint32_t trisChain = [] {
+                const char *v = std::getenv("JC2_TRACE_TRIS");
+                return v ? uint32_t(std::strtoul(v, nullptr, 16)) : 0u;
+            }();
+            if (trisChain && chain == trisChain && traceDrawsAt && g_frames == traceDrawsAt)
+            {
+                const auto &vs = draw.batches[0].vertices;
+                for (size_t t = 0; t + 2 < vs.size(); t += 3)
+                {
+                    std::printf("[jc2:tri] %zu:", t / 3);
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        float s4[4];
+                        const float o4[4] = {vs[t + k].x, vs[t + k].y, vs[t + k].z, 1.0f};
+                        apply(screenM, o4, s4);
+                        std::printf(" (%.0f %.0f w %.2f a %u uv %.2f %.2f)", s4[0] / s4[3], s4[1] / s4[3], s4[3],
+                                    vs[t + k].rgba >> 24, vs[t + k].u, vs[t + k].v);
+                    }
+                    std::printf("\n");
+                }
+                // Its texture as decoded (raw RGBA, GS alpha) next to the run: jc2_tris_WxH.rgba.
+                if (const auto &t = draw.batches[0].texture)
+                {
+                    char name[64];
+                    std::snprintf(name, sizeof name, "jc2_tris_%ux%u.rgba", t->width, t->height);
+                    if (FILE *f = std::fopen(name, "wb"))
+                    {
+                        std::fwrite(t->rgba.data(), 4, t->rgba.size(), f);
+                        std::fclose(f);
+                    }
+                }
+            }
             (draw.batches[0].blended ? g_blended : g_opaque).push_back(std::move(draw));
         }
 
