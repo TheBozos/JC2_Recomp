@@ -1456,6 +1456,26 @@ no visible veil: its only see-through shapes are a foreground trunk's.
   - `JC2_DUMP_EFFECT_TEXTURES=dir` also writes a target draw's source picture (`src_<record>`).
   - `JC2_DUMP_EFFECT_LAST=1` rewrites each dump every frame.
 - Checked headless: Wind Bound 1 at 4:3 and 16:9, D001's water (texture alpha 0x80, drawn as before), the Water Forest.
+- **Against PCSX2 (2026-12-03, later): the veil was too grey and grainy.** In Wind Bound 1 (fo8 path, frame 4400 against
+  `px/fo2/pcsx2_009850.png`), the console's dust is a light sand haze. The port's was a grey grain over everything.
+  The GS dump (`snaps/..._20261203223237.gs`; `build/scratch/tools/gstarget.py DUMP 1c0 3800` lists the draws into
+  and out of the page) agrees with the port on almost everything:
+  - the puffs: 154 a frame against the port's 144..149, widths up to 43.6 px, vertex alpha 11..126, TEST 0x3310D,
+    ALPHA 0x44, PSMT4 at 0x3920 with a sand palette at 0x3900 (the same colours as the port's picture of 0x1960710);
+  - the squares: 750 (2 of each strip's 4 vertices carry ADC), alpha 0..0x7F, and the same total of area x alpha
+    (54.5M against 53.9M);
+  - the order: the squares come last, after the plants, on both.
+  The difference was in the page. TEST 0x3310D's AFAIL is RGB_ONLY: a puff pixel at or under alpha 0x10 still writes
+  its blended colour and keeps the page's alpha. The port's target rasteriser dropped those pixels, so the page stayed
+  black around every puff, and the squares' bilinear sampling blended that black into the screen. The rasteriser now
+  follows AFAIL (0 and 2 nothing, 1 colour and alpha, 3 colour only).
+  - A page rebuilt offline from the dump's puffs (`fo9/simpage.py`, the port's puff picture, the GS's rules): mean
+    59.8 55.3 31.8, alpha 11.5, 44% of texels above 0. The port's after the fix: 60.2 55.7 32.2, 12.1, 46%.
+  - 16 x 16 block contrast / saturation: no dust 8.59 / 40.0, before 7.51 / 37.9, after 8.22 / 42.7, PCSX2 8.44 / 42.7.
+  - The video memory in a hardware-renderer GS dump has no render targets (even the frame buffer is blank), so the
+    console's page itself could not be read; its uploads can (VRAM about 380 bytes into the state blob, its 509 bytes past 4 MB being the registers; the exact byte is not pinned down).
+  - Regressions: the throne, wa22 and water-orb states pixel-identical. s548660_f15 flips between two pictures from
+    run to run (22,744 pixels around the flames), with or without either fix: not a change.
 
 ## The hatching's bands, looked at again (2026-12-03)
 

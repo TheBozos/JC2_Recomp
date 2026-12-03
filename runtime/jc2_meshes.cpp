@@ -2288,14 +2288,19 @@ namespace jc2
         // A triangle into a target: ST interpolated (Q 1), the texture clamped, nearest or bilinear as the record's TEX1
         // asks (the Wind Forest's dust puffs: bilinear both ways, which smooths their grain as they shrink), modulated
         // by the vertex colour (0x80 = 1), the alpha test, then ALPHA's ((A - B) C >> 7) + D; the written alpha is the
-        // source's.
+        // source's. A pixel failing the alpha test does what TEST.AFAIL (`afail`) says: 0 KEEP and 2 ZB_ONLY write
+        // nothing here, 1 FB_ONLY the colour and the alpha, 3 RGB_ONLY the colour and not the alpha. The Wind Forest's
+        // dust puffs are RGB_ONLY (TEST 0x3310D): their faint edges colour the page sand without raising its alpha, so
+        // the squares that sample it bilinearly blend sand into their edges, not the clear's black (dropping those
+        // pixels drew the dust as a grey, grainy veil).
         struct TargetVertex
         {
             float x, y, u, v;
             uint32_t rgba;
         };
         void rasterTarget(RenderedPage &t, const uint32_t scissor[4], const TargetVertex tri[3],
-                          const bozo::render::Texture *texture, const bozo::render::Material &m, bool linear)
+                          const bozo::render::Texture *texture, const bozo::render::Material &m, bool linear,
+                          uint32_t afail)
         {
             const float area = (tri[1].x - tri[0].x) * (tri[2].y - tri[0].y) - (tri[2].x - tri[0].x) * (tri[1].y - tri[0].y);
             if (std::fabs(area) < 1e-6f)
@@ -2351,7 +2356,8 @@ namespace jc2
                         const uint32_t ta = texel >> 24; // the GS's alpha (0x80 = 1)
                         src[3] = ta * src[3] >> 7;
                     }
-                    if (m.alphaTest && src[3] < m.alphaRef)
+                    const bool failed = m.alphaTest && src[3] < m.alphaRef;
+                    if (failed && (afail == 0u || afail == 2u))
                         continue;
                     uint8_t *dst = &t.rgba[(size_t(y) * t.width + x) * 4];
                     const uint32_t as = src[3];
@@ -2364,7 +2370,8 @@ namespace jc2
                         const int value = (((pick(m.blendA, c) - pick(m.blendB, c)) * coef) >> 7) + pick(m.blendD, c);
                         dst[c] = static_cast<uint8_t>(std::clamp(value, 0, 255));
                     }
-                    dst[3] = static_cast<uint8_t>(std::min<uint32_t>(as, 255u));
+                    if (!failed || afail == 1u)
+                        dst[3] = static_cast<uint8_t>(std::min<uint32_t>(as, 255u));
                 }
         }
 
@@ -2834,6 +2841,7 @@ namespace jc2
                     // TEX1 (the record's +0x28): MMAG bit 5 and MMIN bits 6..8 (1 LINEAR); no mipmaps here.
                     const uint32_t tex1 = record ? r32(ram, record + 0x28) : 0u;
                     const bool linear = (tex1 & 0x20u) && ((tex1 >> 6) & 7u) == 1u;
+                    const uint32_t afail = gs && r32(ram, gs + 0x28) == 0x47u ? (r32(ram, gs + 0x20) >> 12) & 3u : 0u;
                     RenderedPage &page = g_renderedPages[fbp * 32u];
                     page.width = fbw * 64u, page.height = scissor[3] + 1u;
                     page.rgba.assign(size_t(page.width) * page.height * 4u, 0);
@@ -2859,8 +2867,8 @@ namespace jc2
                             tv[k] = {corners[k][0], corners[k][1], mapped.u, mapped.v, c};
                         }
                         const TargetVertex a[3] = {tv[0], tv[1], tv[2]}, b[3] = {tv[1], tv[2], tv[3]};
-                        rasterTarget(page, scissor, a, draw.texture.get(), m, linear);
-                        rasterTarget(page, scissor, b, draw.texture.get(), m, linear);
+                        rasterTarget(page, scissor, a, draw.texture.get(), m, linear, afail);
+                        rasterTarget(page, scissor, b, draw.texture.get(), m, linear, afail);
                     }
                     auto texture = std::make_shared<bozo::render::Texture>();
                     texture->width = page.width, texture->height = page.height;
