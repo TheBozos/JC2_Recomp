@@ -1525,3 +1525,67 @@ ground when Kahu arrives in the Wind Forest).
 - Debug switches: `JC2_TRACE_TIM2` (each picture decoded once: size, types, format byte, TEX0); `JC2_TRACE_TRIS=chain`
   with `JC2_TRACE_DRAWS=n` also writes that chain's texture as `jc2_tris_WxH.rgba` (raw RGBA, GS alpha) in the
   working directory; `JC2_SKIP_CHAIN=chain` leaves a part out.
+
+## Effect coverage survey (2026-12-03, after df15276)
+
+Looking for effects still not drawn, by every signal the port has:
+
+- **Program D**: no mode is left untranslated. Fresh headless runs (1,800 frames each) of 12 states (both battle
+  states, the Earth, Fire and Water forests, a dark dungeon, the Nest, the Wind boss, the king, the lounge, the Water
+  Orb) log no "not drawn" besides the Wind Forest's two "no texture" lines of its first frames (its rendered page is
+  made the next frame).
+- **VU1 programs**: a RAM dump's DMA tags pointing into the microcode span (0x4D8800-0x4E3768) list which programs a
+  frame loads (`build/scratch/survey/mpgscan.py`). Battle frames with effects (Power Snatch, Burn Hit) load only A
+  (0x4DC6E0), B (0x4D8810) and C (0x4DD9B0); the forests add D (0x4DFF50) and E (0x4DFBE0). All five are redone.
+- **Program C** (0x146990): `JC2_TRACE_FX=1` over the same states and a battle sweep logs flags 4, 0x10 and 8 only (all
+  drawn natively; 0x400 is the depth of field), from callers 0x4136F0, 0x2C4234, 0x23DBC8 and 0x177EF8 (shadows).
+- **Battle sweep** (`build/scratch/bsweep`: every fourth of the 2,000 battle groups with `--battle-group` from
+  s25000_wind_forest_tamatoch, Cross every 90 frames, 2,400 frames, 4 at a time, 25 minutes): 177 battles ran (Arena
+  "MAG" battles, the EGG_* hatchings, the Black Arena, the story's sAsg_Battle_* and M2STALLION_* groups). No effect
+  without a texture, no untranslated mode or flag. The 329 others stopped at frame 25007: groups with no name (empty
+  slots of the table), not battles.
+- **"skinned mesh ... not in the pack"** (93 of the battles; resources 1786, 1869, 2456): not missing models. The
+  pointers are not chains: 0x20370 in resource 2305/2456's model (the same model, 0x20FD0 bytes) is inside the 63
+  node records of 0x90 bytes that follow the two submeshes (the header's sixth count), and 0x20B0 in 1869's is in a
+  batch's vertex data. The hook reads the object's +0x30 before the game's own code decides it is not a mesh. The
+  monsters of those battles draw whole.
+
+So nothing in these paths is left undrawn; what remains of the effects is how close each one looks to the console,
+which needs reference footage side by side.
+
+
+## Against PS2 footage: the battle HUD (2026-12-03)
+
+Compared with a PS2 longplay on YouTube (frames grabbed from the page into a canvas, Wind Bound 1 at 57:47 and its first
+battle at 58:22).
+
+- **The battle HUD was missing**: the hexagon formation panels, the SHIELD gauges with the portraits, the monsters'
+  HP / MP bars. The game draws them every frame through 0x161D50 (resources 0x6DE and 0x6ED, layers 18-23, from
+  0x161C90), and every draw found an empty picture. Those TIM2 files have format id 1 (header byte 5): their pictures
+  start at +0x80 (128-byte alignment), not +0x10. The 2D drawer walked from +0x10 (the 3D side's `tim2Pictures`
+  already read the flag). Fixed in `pictureQuads`. 50 of the disc's 341 TIM2 resources use the aligned form: the HUD
+  set 0x6DE-0x6F8 and 0x69A, 0xB68-0xB75, 0xCF5-0xCF9, 0xD05, 0xD0B, 0x1480, none drawn by the 2D drawer before this.
+- **The forest map was missing** (the PS2 shows it in the lower left once the area title fades). It is the Options'
+  "Auto-map" (on; the word at 0x879FA8, 0 skips it), built every frame by 0x2461F0 through 0x248728 and 0x249A40.
+  They write plain GS packets into packet buffer 1, committed from 0x248E20 and 0x249B64 and linked from buffer 5.
+  The packets are DMA tags with VIF DIRECT, then GIF PACKED A+D writes. FRAME is the 640 x 224 field, then XYOFFSET,
+  SCISSOR (the map's box: 18-141 x 153-214 in the field), ALPHA (Cs - Cd) As + Cd and TEXA. The draws are: a dark
+  sprite (alpha 0x40), the visited rooms' pieces (strips with UV), the frame (two untextured strips) and Nico's arrow
+  (a strip with ST). Nothing in the port read them: no picture or box draw, and the census showed only known
+  builders. Now `gifPacket2D` (jc2_2d.cpp) interprets the two commits' packets into the overlay. It handles sprites,
+  triangles, strips and fans, clips them to the scissor and doubles y for the field. It draws them at layer 31,
+  behind the game's own 2D.
+  - **Textures**: the pages as the game uploaded them (`gsPage`, jc2_meshes.cpp: the upload map's `gsDecode`, now
+    shared with the effects' records). The pieces are PSMT4 at TBP 0x38A0, 32 x 32 tiles uploaded at load. Their CLUT
+    page 0x3840 stacks eight 8 x 2 CT16 CLUTs (y 0, 2, ... 14), loaded once as an 8-bit CLUT (CLD 1) and picked per
+    piece with CSA (0, 14, ...). The decoder read block 0 for any CSA when the CLUT upload was 8 wide; it now takes
+    CSA's block where the page has it, and falls back to an 8 x 2 CLUT of its own. Byte-identical battle frames
+    before and after. The arrow is PSMT4 64 x 64 at TBP 0x38C0, uploaded as PSMCT16 32 x 32, the same trick as the
+    TIM2 format 0x10 pictures: `ct16AsT4` (the GS write and read, moved out of the TIM2 decoder) now serves both.
+  - The textures need the forest's load in the run (or a state saved since 2026-11-24, which keeps the upload map).
+    From s25000_wind_forest_tamatoch the box and frame draw, but not the pieces or the arrow.
+  - `JC2_TRACE_PACKETS=lo-hi` lists what a commit from a caller in [lo, hi) adds to its buffer.
+    `JC2_TRACE_GS_PACKETS=1` lists the packet textures. `JC2_TRACE_UPLOADS_PAGE=tbp` lists every transfer into a page.
+- **A state artifact, not a bug**: walking from s25000_wind_forest_tamatoch logs program D mode 0x20 from 0x4BCBB8
+  (10 world-space particles, a 32 x 32 4-bit texture at TBP 0x39E0) as "no texture". That texture was uploaded when
+  the forest loaded, before the state was saved and before the port recorded uploads.

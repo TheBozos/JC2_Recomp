@@ -22,6 +22,7 @@
 namespace jc2
 {
     void flush2D();
+    void gifPacket2D(const uint8_t *ram, uint32_t at, uint32_t qwords, uint32_t layer);
     void meshesFrameEnd();
     void install2D(bozo::port::Registry &);
 
@@ -242,6 +243,33 @@ namespace jc2
         void bufferCommit(uint8_t *ram, R5900Context *ctx, Runtime *rt)
         {
             countCaller(0x200u | ctx->r[4].uw[0], ctx->r[31].uw[0]);
+            // JC2_TRACE_PACKETS=lo-hi: the qwords a commit from a caller in [lo, hi) adds (buffer table 0x6CC5F0: +0x84
+            // base, +0x88 size, +0x8C qwords used; the frame's half by 0x6CC670 & 1).
+            static uint32_t traceLo = 0, traceHi = 0;
+            static const bool tracePackets = [] {
+                const char *v = std::getenv("JC2_TRACE_PACKETS");
+                return v && std::sscanf(v, "%x-%x", &traceLo, &traceHi) == 2;
+            }();
+            const uint32_t ra = ctx->r[31].uw[0];
+            // The forest map's two packets (0x248728, 0x249A40): drawn natively from what they write.
+            const bool map = ra == 0x00248E20u || ra == 0x00249B64u;
+            const bool traced = tracePackets && ra >= traceLo && ra < traceHi;
+            if (map || traced)
+            {
+                auto rd = [&](uint32_t a) { uint32_t v; std::memcpy(&v, ram + (a & 0x1FFFFFFu), 4); return v; };
+                const uint32_t entry = 0x6CC5F0u + 16u * ctx->r[4].uw[0];
+                const uint32_t half = (rd(entry + 0x88) >> 1) * (rd(0x6CC670u) & 1u);
+                const uint32_t at = rd(entry + 0x84) + (rd(entry + 0x8C) + half) * 16u, n = ctx->r[5].uw[0];
+                if (map && n < 4096u)
+                    gifPacket2D(ram, at, n, 31);
+                if (traced)
+                {
+                    std::printf("[jc2:packet] buffer %u from %#x: %u qwords at %#x\n", ctx->r[4].uw[0], ra, n, at);
+                    for (uint32_t q = 0; q < n && q < 256; ++q)
+                        std::printf("[jc2:packet]   %08x %08x %08x %08x\n", rd(at + 16 * q + 12), rd(at + 16 * q + 8),
+                                    rd(at + 16 * q + 4), rd(at + 16 * q));
+                }
+            }
             rt->functions.generated(kBufferCommit)(ram, ctx, rt);
         }
         void censusFrameEnd()

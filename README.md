@@ -25,8 +25,8 @@ Not an emulator: the game's own MIPS R5900 code, rebuilt as a native program on 
 ## Status
 
 **Bring-up, the story plays to the end.** The port builds on [BozoEngine](https://github.com/TheBozos/BozoEngine),
-The Bozos' own toolchain: the game's calls are answered by native libraries and JC2's own port code, with no GIF packet,
-no GS state machine and no IOP in between. The story has been played from the intro **to the ending credits**: the hub, the Arena,
+The Bozos' own toolchain: the game's calls are answered by native libraries and JC2's own port code, with no GS state
+machine and no IOP in between (the forest map's few GS packets are read into native draws; no GS is emulated). The story has been played from the intro **to the ending credits**: the hub, the Arena,
 the four Forests with their bosses and Orbs, Kalma's Dark Summoning and the anime cut that follows, the Forest of
 Darkness's four dark dungeons with their crystals, gates and bosses, then Lilith's Lair, Levant and the ending, all
 drawn natively from the game's own data (played with the debug battle cheat and teleports). Some
@@ -40,6 +40,7 @@ effects are still being ported, one draw family at a time. It builds and runs on
 | Movies, title screen, main menu | ✅ |
 | New game: opening movie, first scenes and dialogue, the Jade Throne Room, the forests | ✅ |
 | Battles drawn (stage, monsters, effects) | ✅ |
+| HUD: the battle's formation panels, SHIELD gauges and portraits; the forest map (Options' Auto-map), checked against PS2 footage | ✅ |
 | Story: the Water, Earth, Fire and Wind Forests and their Orbs, the Dark Summoning, through the Kaya Gate (chapter 18) | ✅ |
 | Story: the Forest of Darkness's four dark dungeons (crystals, gates, bosses), to chapter 25 | ✅ |
 | Story: Lilith's Lair, the last battles and the ending credits | ✅ |

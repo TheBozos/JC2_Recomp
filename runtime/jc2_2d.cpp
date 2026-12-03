@@ -31,6 +31,55 @@ namespace jc2
 {
     bool widescreen(); // jc2_draw.cpp: the picture is 16:9 this frame
 
+    // 4-bit pixels uploaded to the GS as PSMCT16 (width / 2 x height / 2 halfwords at `pixels`, row-major) and read
+    // back as PSMT4: the width x height indices the GS sees (TIM2 format 0x10 pictures, the forest map's arrow).
+    void ct16AsT4(const uint8_t *pixels, uint32_t width, uint32_t height, std::vector<uint8_t> &indices4)
+    {
+        // The GS memory the upload writes (pages of 8 KB, as many across as the picture needs).
+        const uint32_t across = (width + 127u) / 128u, down = (height + 127u) / 128u;
+        std::vector<uint8_t> gs(size_t(across) * down * 8192u, 0);
+        static constexpr uint8_t block16[8][4] = {{0, 2, 8, 10},     {1, 3, 9, 11},     {4, 6, 12, 14},
+                                                  {5, 7, 13, 15},    {16, 18, 24, 26},  {17, 19, 25, 27},
+                                                  {20, 22, 28, 30},  {21, 23, 29, 31}};
+        static constexpr uint8_t column16[2][16] = {{0, 2, 8, 10, 16, 18, 24, 26, 1, 3, 9, 11, 17, 19, 25, 27},
+                                                    {4, 6, 12, 14, 20, 22, 28, 30, 5, 7, 13, 15, 21, 23, 29, 31}};
+        const uint32_t w16 = width / 2u, h16 = height / 2u;
+        for (uint32_t y = 0; y < h16; ++y)
+            for (uint32_t x = 0; x < w16; ++x)
+            {
+                const size_t at = (size_t((y >> 6) * across + (x >> 6)) << 13) +
+                                  block16[(y >> 3) & 7u][(x >> 4) & 3u] * 256u + ((y >> 1) & 3u) * 64u +
+                                  column16[y & 1u][x & 15u] * 2u;
+                std::memcpy(&gs[at], pixels + (size_t(y) * w16 + x) * 2u, 2);
+            }
+        // Read as PSMT4: blocks of 32 x 16 pixels, columns of 32 x 4 (nibble addresses).
+        static constexpr uint8_t block4[8][4] = {{0, 2, 8, 10},    {1, 3, 9, 11},    {4, 6, 12, 14},
+                                                 {5, 7, 13, 15},   {16, 18, 24, 26}, {17, 19, 25, 27},
+                                                 {20, 22, 28, 30}, {21, 23, 29, 31}};
+        auto column4 = [](uint32_t x, uint32_t y) {
+            // The GS's PSMT4 column table (16 x 32 nibble addresses) from its pattern: four columns of 32 x 4
+            // in a block, the odd columns' word halves swapped (checked against the full table).
+            const uint32_t col = (y >> 2) & 3u, r = y & 3u;
+            static const uint32_t wordA[8] = {0, 1, 4, 5, 8, 9, 12, 13}, wordB[8] = {2, 3, 6, 7, 10, 11, 14, 15};
+            const bool lowHalf = ((r >> 1) ^ (col & 1u)) == 0; // rows 0-1 (even columns) use words 0-7 first
+            const uint32_t group = x & 7u, half = (x >> 3) & 3u;
+            const uint32_t w = (r & 1u ? wordB : wordA)[group] ^ (lowHalf ? 0u : 8u);
+            const uint32_t nibble = half * 2u + (r >> 1);
+            return col * 128u + w * 8u + nibble;
+        };
+        indices4.resize(size_t(width) * height);
+        for (uint32_t y = 0; y < height; ++y)
+            for (uint32_t x = 0; x < width; ++x)
+            {
+                const size_t n = (size_t((y >> 7) * across + (x >> 7)) << 14) +
+                                 block4[(y >> 4) & 7u][(x >> 5) & 3u] * 512u + column4(x & 31u, y & 15u);
+                indices4[size_t(y) * width + x] = (gs[n >> 1] >> ((n & 1u) * 4u)) & 15u;
+            }
+    }
+
+    // jc2_meshes.cpp: a texture page as the game uploaded it (TEX0, TEXA), null when its transfers are not known.
+    std::shared_ptr<const bozo::render::Texture> gsPage(const uint8_t *ram, uint64_t tex0, uint64_t texa);
+
     namespace
     {
         uint64_t g_textFrame = 1; // 2D frames flushed (JC2_TRACE_TEXT: a string not drawn in the last one is new)
@@ -183,48 +232,7 @@ namespace jc2
             }
             std::vector<uint8_t> indices4;
             if (swizzled4)
-            {
-                // The GS memory the upload writes (pages of 8 KB, as many across as the picture needs).
-                const uint32_t across = (width + 127u) / 128u, down = (height + 127u) / 128u;
-                std::vector<uint8_t> gs(size_t(across) * down * 8192u, 0);
-                static constexpr uint8_t block16[8][4] = {{0, 2, 8, 10},     {1, 3, 9, 11},     {4, 6, 12, 14},
-                                                          {5, 7, 13, 15},    {16, 18, 24, 26},  {17, 19, 25, 27},
-                                                          {20, 22, 28, 30},  {21, 23, 29, 31}};
-                static constexpr uint8_t column16[2][16] = {{0, 2, 8, 10, 16, 18, 24, 26, 1, 3, 9, 11, 17, 19, 25, 27},
-                                                            {4, 6, 12, 14, 20, 22, 28, 30, 5, 7, 13, 15, 21, 23, 29, 31}};
-                const uint32_t w16 = width / 2u, h16 = height / 2u;
-                for (uint32_t y = 0; y < h16; ++y)
-                    for (uint32_t x = 0; x < w16; ++x)
-                    {
-                        const size_t at = (size_t((y >> 6) * across + (x >> 6)) << 13) +
-                                          block16[(y >> 3) & 7u][(x >> 4) & 3u] * 256u + ((y >> 1) & 3u) * 64u +
-                                          column16[y & 1u][x & 15u] * 2u;
-                        std::memcpy(&gs[at], pixels + (size_t(y) * w16 + x) * 2u, 2);
-                    }
-                // Read as PSMT4: blocks of 32 x 16 pixels, columns of 32 x 4 (nibble addresses).
-                static constexpr uint8_t block4[8][4] = {{0, 2, 8, 10},    {1, 3, 9, 11},    {4, 6, 12, 14},
-                                                         {5, 7, 13, 15},   {16, 18, 24, 26}, {17, 19, 25, 27},
-                                                         {20, 22, 28, 30}, {21, 23, 29, 31}};
-                auto column4 = [](uint32_t x, uint32_t y) {
-                    // The GS's PSMT4 column table (16 x 32 nibble addresses) from its pattern: four columns of 32 x 4
-                    // in a block, the odd columns' word halves swapped (checked against the full table).
-                    const uint32_t col = (y >> 2) & 3u, r = y & 3u;
-                    static const uint32_t wordA[8] = {0, 1, 4, 5, 8, 9, 12, 13}, wordB[8] = {2, 3, 6, 7, 10, 11, 14, 15};
-                    const bool lowHalf = ((r >> 1) ^ (col & 1u)) == 0; // rows 0-1 (even columns) use words 0-7 first
-                    const uint32_t group = x & 7u, half = (x >> 3) & 3u;
-                    const uint32_t w = (r & 1u ? wordB : wordA)[group] ^ (lowHalf ? 0u : 8u);
-                    const uint32_t nibble = half * 2u + (r >> 1);
-                    return col * 128u + w * 8u + nibble;
-                };
-                indices4.resize(size_t(width) * height);
-                for (uint32_t y = 0; y < height; ++y)
-                    for (uint32_t x = 0; x < width; ++x)
-                    {
-                        const size_t n = (size_t((y >> 7) * across + (x >> 7)) << 14) +
-                                         block4[(y >> 4) & 7u][(x >> 5) & 3u] * 512u + column4(x & 31u, y & 15u);
-                        indices4[size_t(y) * width + x] = (gs[n >> 1] >> ((n & 1u) * 4u)) & 15u;
-                    }
-            }
+                ct16AsT4(pixels, width, height, indices4);
             auto texture = std::make_shared<bozo::render::Texture>();
             texture->width = width;
             texture->height = height;
@@ -294,15 +302,18 @@ namespace jc2
             const uint32_t colour = a.colour, flips = a.flips;
             const uint32_t rgba = (colour >> 24) | ((colour >> 16) & 0xFFu) << 8 | ((colour >> 8) & 0xFFu) << 16 |
                                   (colour & 0xFFu) << 24;
-            // The TIM2 file: 0x20 bytes into the loaded file; its pictures follow its 16-byte header, each its total size.
+            // The TIM2 file: 0x20 bytes into the loaded file.
             const uint32_t tim = r32(ram, node + 0xC) + 0x20;
-            const uint16_t total = r16(ram, tim + 6);
-            uint32_t at = tim + 0x10;
+            // The TIM2's pictures, each its total size; format id 1 (byte 5) aligns them on 128 bytes (the battle's HUD).
             std::vector<uint32_t> starts;
-            for (uint16_t k = 0; k < total && k < 1024; ++k)
             {
-                starts.push_back(at);
-                at += r32(ram, at);
+                const uint8_t *file = ram + (tim & 0x1FFFFFFu);
+                uint32_t at = tim + (file[5] == 1 ? 0x80u : 0x10u);
+                for (uint16_t k = 0, total = get16(file + 6); k < total && k < 1024; ++k)
+                {
+                    starts.push_back(at);
+                    at += r32(ram, at);
+                }
             }
             for (uint32_t j = 0; j < count; ++j)
             {
@@ -868,6 +879,257 @@ namespace jc2
         }
         quads.clear();
         serial = 0;
+    }
+
+    // ---- GS packets drawn as they are: the forest map ----
+    // The forest map in the lower left (Options' Auto-map, the word at 0x879FA8; built by 0x2461F0 through 0x248728
+    // and 0x249A40, which commit to packet buffer 1 from 0x248E20 and 0x249B64) is plain GS packets: DMA tags with VIF
+    // DIRECT, then GIF PACKED A+D writes. FRAME is the 640 x 224 field (y doubles here), XYOFFSET, SCISSOR (the map's
+    // box), ALPHA (Cs - Cd) As + Cd, TEXA, TEX0 (8-bit pages with CT16 CLUTs), PRIM, RGBAQ, ST or UV, XYZ2: a dark
+    // sprite behind, the room pieces (strips, UV), the frame (strips, untextured) and Nico's arrow (a strip, ST).
+    // Sprites, triangles, strips and fans become the overlay's triangles, clipped to the scissor; textures are the
+    // pages as uploaded (jc2_meshes.cpp keeps where each transfer's pixels are).
+    void gifPacket2D(const uint8_t *ram, uint32_t at, uint32_t qwords, uint32_t layer)
+    {
+        struct V
+        {
+            float x, y, u, v;
+            uint32_t rgba;
+        };
+        uint64_t prim = 0, rgbaq = 0x3F80000000000000ull, st = 0, uvReg = 0, tex0 = 0, texa = 0x0000008000000000ull;
+        float q = 1.0f, ox = 0, oy = 0, yScale = 2.0f;
+        float cx0 = 0, cy0 = 0, cx1 = 640, cy1 = 448; // the scissor, in the 640 x 448 frame
+        V queue[3];
+        unsigned queued = 0, kicks = 0;
+        std::shared_ptr<const bozo::render::Texture> texture;
+        uint64_t textureTex0 = ~0ull, textureTexa = ~0ull;
+        auto word = [&](uint32_t a) { return r32(ram, a); };
+        auto asFloat = [](uint32_t w) {
+            float f;
+            std::memcpy(&f, &w, 4);
+            return f;
+        };
+
+        // A triangle, clipped to the scissor (Sutherland-Hodgman), as the overlay's triangles.
+        auto triangle = [&](const V &a, const V &b, const V &c, const std::shared_ptr<const bozo::render::Texture> &tex) {
+            std::vector<V> poly{a, b, c}, next;
+            auto clip = [&](auto inside, auto cut) {
+                next.clear();
+                for (size_t i = 0; i < poly.size(); ++i)
+                {
+                    const V &p = poly[i], &n = poly[(i + 1) % poly.size()];
+                    const bool pin = inside(p), nin = inside(n);
+                    if (pin)
+                        next.push_back(p);
+                    if (pin != nin)
+                    {
+                        const float t = cut(p, n);
+                        V m;
+                        m.x = p.x + (n.x - p.x) * t, m.y = p.y + (n.y - p.y) * t;
+                        m.u = p.u + (n.u - p.u) * t, m.v = p.v + (n.v - p.v) * t;
+                        m.rgba = 0;
+                        for (int k = 0; k < 32; k += 8)
+                        {
+                            const float cp = float((p.rgba >> k) & 0xFFu), cn = float((n.rgba >> k) & 0xFFu);
+                            m.rgba |= uint32_t(std::lround(cp + (cn - cp) * t)) << k;
+                        }
+                        next.push_back(m);
+                    }
+                }
+                poly.swap(next);
+            };
+            clip([&](const V &p) { return p.x >= cx0; }, [&](const V &p, const V &n) { return (cx0 - p.x) / (n.x - p.x); });
+            clip([&](const V &p) { return p.x <= cx1; }, [&](const V &p, const V &n) { return (cx1 - p.x) / (n.x - p.x); });
+            clip([&](const V &p) { return p.y >= cy0; }, [&](const V &p, const V &n) { return (cy0 - p.y) / (n.y - p.y); });
+            clip([&](const V &p) { return p.y <= cy1; }, [&](const V &p, const V &n) { return (cy1 - p.y) / (n.y - p.y); });
+            auto vertex = [&](const V &p) {
+                bozo::render::Vertex o;
+                o.x = kOriginX + p.x, o.y = kOriginY + p.y, o.u = p.u, o.v = p.v, o.rgba = p.rgba;
+                return o;
+            };
+            for (size_t i = 1; i + 1 < poly.size(); ++i)
+            {
+                Quad out;
+                out.layer = layer * 2;
+                out.serial = serial++;
+                out.texture = tex;
+                out.v[0] = vertex(poly[0]), out.v[1] = vertex(poly[i]), out.v[2] = vertex(poly[i + 1]);
+                out.v[3] = out.v[4] = out.v[5] = out.v[0]; // no second triangle
+                quads.push_back(std::move(out));
+            }
+        };
+
+        // A vertex: XYZ2 with the current colour and texture coordinates.
+        auto kick = [&](uint32_t xy, bool draw) {
+            const bool textured = (prim >> 4) & 1u, uv = (prim >> 8) & 1u, blend = (prim >> 6) & 1u;
+            V p;
+            p.x = float(xy & 0xFFFFu) / 16.0f - ox;
+            p.y = (float(xy >> 16) / 16.0f - oy) * yScale;
+            p.u = p.v = 0;
+            if (textured)
+            {
+                const float tw = float(1u << ((tex0 >> 26) & 15u)), th = float(1u << ((tex0 >> 30) & 15u));
+                if (uv)
+                    p.u = float(uvReg & 0x3FFFu) / 16.0f / tw, p.v = float((uvReg >> 16) & 0x3FFFu) / 16.0f / th;
+                else
+                {
+                    const float qq = q != 0.0f ? q : 1.0f;
+                    p.u = asFloat(uint32_t(st)) / qq, p.v = asFloat(uint32_t(st >> 32)) / qq;
+                }
+            }
+            if (textured && (tex0 != textureTex0 || texa != textureTexa))
+            {
+                textureTex0 = tex0, textureTexa = texa;
+                texture = gsPage(ram, tex0, texa);
+                static unsigned warned = 0;
+                static const bool traceGs = std::getenv("JC2_TRACE_GS_PACKETS") != nullptr;
+                if (traceGs)
+                    std::printf("[jc2:gs] texture %016llx TEXA %llx: %s %ux%u\n", (unsigned long long)tex0,
+                                (unsigned long long)texa, texture ? "decoded" : "none",
+                                texture ? texture->width : 0u, texture ? texture->height : 0u);
+                if (!texture && warned < 8)
+                {
+                    ++warned;
+                    std::fprintf(stderr, "[jc2:2d] GS packet texture %016llx (TEXA %llx): no upload known\n",
+                                 (unsigned long long)tex0, (unsigned long long)texa);
+                }
+            }
+            uint32_t c = uint32_t(rgbaq);
+            if (textured && ((tex0 >> 35) & 3u) == 1u) // decal: the texture as is
+                c = 0x80808080u;
+            else if (!textured) // an untextured colour is the GS's output: to the overlay's modulation (0x80 = 1.0)
+            {
+                uint32_t m = c & 0xFF000000u;
+                for (int k = 0; k < 24; k += 8)
+                    m |= ((((c >> k) & 0xFFu) * 128u + 64u) / 255u) << k;
+                c = m;
+            }
+            if (!blend)
+                c = (c & 0xFFFFFFu) | 0x80000000u;
+            p.rgba = c;
+            const uint32_t type = uint32_t(prim) & 7u;
+            if (type == 6u) // sprite: two corners
+            {
+                queue[queued++ % 2] = p;
+                if (draw && queued % 2 == 0)
+                {
+                    const V &a = queue[0], &b = queue[1];
+                    V tl = a, tr = a, bl = a, br = b;
+                    tr.x = b.x, tr.u = b.u;
+                    bl.y = b.y, bl.v = b.v;
+                    tl.rgba = tr.rgba = bl.rgba = br.rgba = b.rgba; // flat: the last vertex's colour
+                    if (textured && !texture)
+                        return;
+                    triangle(tl, tr, bl, textured ? texture : nullptr);
+                    triangle(tr, br, bl, textured ? texture : nullptr);
+                }
+                return;
+            }
+            if (type < 3u)
+                return; // points and lines: not used by the map
+            if (type == 5u && kicks == 0)
+                queue[0] = p; // the fan's centre stays
+            else
+            {
+                if (type != 5u)
+                    queue[0] = queue[1];
+                queue[1] = queue[2];
+                queue[2] = p;
+            }
+            ++kicks;
+            const bool full = type == 3u ? kicks % 3 == 0 : kicks >= 3;
+            if (!draw || !full || (textured && !texture))
+                return;
+            triangle(queue[0], queue[1], queue[2], textured ? texture : nullptr);
+        };
+
+        auto setPrim = [&](uint64_t value) {
+            prim = value & 0x7FFu;
+            kicks = queued = 0;
+        };
+        auto write = [&](uint32_t reg, uint64_t data) {
+            switch (reg)
+            {
+            case 0x00: setPrim(data); break;
+            case 0x01: rgbaq = data, q = asFloat(uint32_t(data >> 32)); break;
+            case 0x02: st = data; break;
+            case 0x03: uvReg = data; break;
+            case 0x04: case 0x05: kick(uint32_t(data), true); break;
+            case 0x0C: case 0x0D: kick(uint32_t(data), false); break;
+            case 0x06: tex0 = data; break;
+            case 0x3B: texa = data; break;
+            case 0x18:
+                ox = float(data & 0xFFFFu) / 16.0f, oy = float((data >> 32) & 0xFFFFu) / 16.0f;
+                break;
+            case 0x40:
+            {
+                const uint32_t x0 = data & 0x7FFu, x1 = (data >> 16) & 0x7FFu;
+                const uint32_t y0 = (data >> 32) & 0x7FFu, y1 = (data >> 48) & 0x7FFu;
+                if (x0 == 0 && y0 == 0 && x1 >= 639u)
+                    yScale = y1 < 240u ? 2.0f : 1.0f; // the whole frame: a 224-line field or a 448-line frame
+                cx0 = float(x0), cx1 = float(x1 + 1u);
+                cy0 = float(y0) * yScale, cy1 = float(y1 + 1u) * yScale;
+                break;
+            }
+            default: break;
+            }
+        };
+
+        // The GIF data of a DIRECT: tags and their PACKED registers.
+        auto gif = [&](uint32_t g, uint32_t end) {
+            while (g + 16u <= end)
+            {
+                const uint64_t lo = uint64_t(word(g)) | uint64_t(word(g + 4)) << 32;
+                const uint64_t regs = uint64_t(word(g + 8)) | uint64_t(word(g + 12)) << 32;
+                g += 16u;
+                const uint32_t nloop = uint32_t(lo) & 0x7FFFu, flg = uint32_t(lo >> 58) & 3u;
+                uint32_t nreg = uint32_t(lo >> 60) & 15u;
+                if (!nreg)
+                    nreg = 16u;
+                if ((lo >> 46) & 1u)
+                    setPrim(lo >> 47);
+                if (flg == 0u)
+                {
+                    for (uint32_t i = 0; i < nloop && g + 16u <= end; ++i)
+                        for (uint32_t r = 0; r < nreg && g + 16u <= end; ++r, g += 16u)
+                        {
+                            const uint32_t w0 = word(g), w1 = word(g + 4), w2 = word(g + 8), w3 = word(g + 12);
+                            switch ((regs >> (4u * r)) & 15u)
+                            {
+                            case 0x0: setPrim(w0); break;
+                            case 0x1:
+                                rgbaq = (w0 & 0xFFu) | (w1 & 0xFFu) << 8 | (w2 & 0xFFu) << 16 | uint64_t(w3 & 0xFFu) << 24 |
+                                        (rgbaq & 0xFFFFFFFF00000000ull);
+                                break;
+                            case 0x2: st = uint64_t(w0) | uint64_t(w1) << 32, q = asFloat(w2); break;
+                            case 0x3: uvReg = (w0 & 0x3FFFu) | (w1 & 0x3FFFu) << 16; break;
+                            case 0x4: case 0x5:
+                                kick((w0 & 0xFFFFu) | (w1 & 0xFFFFu) << 16, !((w3 >> 15) & 1u));
+                                break;
+                            case 0xE: write(w2 & 0xFFu, uint64_t(w0) | uint64_t(w1) << 32); break;
+                            default: break;
+                            }
+                        }
+                }
+                else if (flg == 1u)
+                    g += (nloop * nreg + 1u) / 2u * 16u; // REGLIST: not used by the map
+                else
+                    g += nloop * 16u; // IMAGE
+            }
+        };
+
+        // The DMA chain: tags with VIF codes; DIRECT (0x50) / DIRECTHL (0x51) carry GIF data.
+        uint32_t a = at;
+        const uint32_t end = at + qwords * 16u;
+        while (a + 16u <= end)
+        {
+            const uint32_t tag = word(a), code = word(a + 12), id = (tag >> 28) & 7u, qwc = tag & 0xFFFFu;
+            if (((code >> 24) & 0x7Fu) == 0x50u || ((code >> 24) & 0x7Fu) == 0x51u)
+                gif(a + 16u, std::min(end, a + 16u + (code & 0xFFFFu) * 16u));
+            if (id == 0u || id >= 6u)
+                break; // refe, ret, end
+            a += 16u + qwc * 16u;
+        }
     }
 
     // A TIM2 picture (its header in EE memory) decoded, for the 3D models' textures (runtime/jc2_meshes.cpp).

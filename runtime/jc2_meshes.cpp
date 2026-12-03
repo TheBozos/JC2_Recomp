@@ -52,6 +52,8 @@
 
 namespace jc2
 {
+    // jc2_2d.cpp: 4-bit pixels uploaded as PSMCT16 (width / 2 x height / 2 halfwords), as the GS reads them as PSMT4.
+    void ct16AsT4(const uint8_t *pixels, uint32_t width, uint32_t height, std::vector<uint8_t> &indices4);
     bool widescreen(); // jc2_draw.cpp: the picture is 16:9 this frame
     std::shared_ptr<const bozo::render::Texture> decodeTim2Picture(const uint8_t *header, uint32_t palette, uint64_t key);
     size_t pictureCacheSize();
@@ -1672,7 +1674,12 @@ namespace jc2
                     g_uploads.erase(it);
                     break;
                 }
-            if (traceUploads && g_uploadSerial <= 200)
+            // JC2_TRACE_UPLOADS_PAGE=tbp (hex): every transfer into that page.
+            static const long tracePage = [] {
+                const char *v = std::getenv("JC2_TRACE_UPLOADS_PAGE");
+                return v ? std::strtol(v, nullptr, 16) : -1L;
+            }();
+            if ((traceUploads && g_uploadSerial <= 200) || long(u.dbp) == tracePage)
                 std::fprintf(stderr, "[jc2:upload] page %#x width %u psm %#x at %u,%u %u x %u from %#x\n", u.dbp, u.dbw,
                              u.psm, u.x, u.y, u.w, u.h, u.spans.empty() ? 0u : u.spans[0].first);
             g_uploads.push_back(std::move(u));
@@ -1949,19 +1956,18 @@ namespace jc2
             std::vector<uint64_t> serials;
         };
         std::map<uint32_t, GsPicture> g_gsPictures; // by record
-        const TextureView *gsPicture(const uint8_t *ram, uint32_t record, uint64_t texa)
+        // The rectangle (px, py, w, h) of TEX0's buffer as uploaded, into `g` (kept while its transfers are the same).
+        bool gsDecode(const uint8_t *ram, uint64_t tex0, uint32_t px, uint32_t py, uint32_t w, uint32_t h, uint64_t texa,
+                      uint64_t key, GsPicture &g)
         {
-            if (record < 0x100000u || record + 0x60u > 0x2000000u || g_uploads.empty())
-                return nullptr;
-            const uint64_t tex0 = r64(ram, record + 0x20);
+            if (g_uploads.empty())
+                return false;
             const uint32_t tbp = uint32_t(tex0) & 0x3FFFu, psm = uint32_t(tex0 >> 20) & 0x3Fu;
             const uint32_t cbp = uint32_t(tex0 >> 37) & 0x3FFFu, cpsm = uint32_t(tex0 >> 51) & 15u;
             const uint32_t csa = uint32_t(tex0 >> 56) & 31u;
-            const uint32_t place = r32(ram, record + 0x10), size = r32(ram, record + 0x14);
-            const uint32_t px = place & 0xFFFFu, py = place >> 16, w = size & 0xFFFFu, h = size >> 16;
             const uint32_t bpp = bitsPerPixel(psm);
             if (!bpp || !w || !h || w > 1024u || h > 1024u)
-                return nullptr;
+                return false;
             // The transfers that cover the picture, and the CLUT's.
             std::vector<const Upload *> pixels, clut;
             for (const Upload &u : g_uploads)
@@ -1971,16 +1977,21 @@ namespace jc2
                 if ((psm == 0x13u || psm == 0x14u) && u.dbp == cbp && (u.psm == 0u || u.psm == 2u || u.psm == 0x0Au))
                     clut.push_back(&u);
             }
+            // A 4-bit page uploaded as PSMCT16 at half the width and height (the forest map's arrow): the whole page.
+            const bool asCt16 = pixels.empty() && psm == 0x14u && px == 0 && py == 0 && w % 32u == 0 && h % 16u == 0;
+            if (asCt16)
+                for (const Upload &u : g_uploads)
+                    if (u.dbp == tbp && u.psm == 2u && u.x < w / 2u && u.y < h / 2u)
+                        pixels.push_back(&u);
             if (pixels.empty() || ((psm == 0x13u || psm == 0x14u) && clut.empty()))
-                return nullptr;
+                return false;
             std::vector<uint64_t> serials;
             for (const Upload *u : pixels)
                 serials.push_back(u->serial);
             for (const Upload *u : clut)
                 serials.push_back(u->serial);
-            GsPicture &g = g_gsPictures[record];
-            if (g.view.texture && g.serials == serials && g.view.key == (0x3A00000000000000ull | record))
-                return &g.view;
+            if (g.view.texture && g.serials == serials && g.view.key == key)
+                return true;
 
             // A transfer's pixel n (row-major in its rectangle), read from its spans.
             auto byteAt = [&](const Upload &u, uint64_t offset) -> const uint8_t * {
@@ -2028,8 +2039,13 @@ namespace jc2
                     const uint32_t e = psm == 0x14u ? csa * 16u + i : i;
                     uint32_t cx, cy;
                     bozo::render::csm1Position(e, cx, cy);
-                    if (psm == 0x14u && clut.back()->w == 8u)
-                        cx = i & 7u, cy = i >> 3; // an 8 x 2 CLUT of its own
+                    // CSA's block where the CLUT page has it (the forest map stacks 8 x 2 CLUTs in one page and picks
+                    // one), else an 8 x 2 CLUT of its own.
+                    bool covered = false;
+                    for (const Upload *u : clut)
+                        covered |= cx >= u->x && cx < u->x + u->w && cy >= u->y && cy < u->y + u->h;
+                    if (!covered && psm == 0x14u && clut.back()->w == 8u)
+                        cx = i & 7u, cy = i >> 3;
                     for (const Upload *u : clut)
                         if (cx >= u->x && cx < u->x + u->w && cy >= u->y && cy < u->y + u->h)
                             palette[i] = colour(rawAt(*u, cx, cy), u->psm == 0u ? 0u : 2u);
@@ -2038,9 +2054,28 @@ namespace jc2
             auto texture = std::make_shared<bozo::render::Texture>();
             texture->width = w, texture->height = h;
             texture->rgba.assign(size_t(w) * h, 0u);
-            texture->key = 0x3A00000000000000ull | record;
+            texture->key = key;
             texture->version = g.view.texture ? g.view.texture->version + 1 : 1;
-            for (const Upload *u : pixels)
+            if (asCt16)
+            {
+                const uint32_t w16 = w / 2u, h16 = h / 2u;
+                std::vector<uint8_t> ct16(size_t(w16) * h16 * 2u, 0), indices;
+                for (const Upload *u : pixels)
+                    for (uint32_t y = u->y; y < std::min(h16, u->y + u->h); ++y)
+                        for (uint32_t x = u->x; x < std::min(w16, u->x + u->w); ++x)
+                        {
+                            const uint32_t v = rawAt(*u, x, y);
+                            ct16[(size_t(y) * w16 + x) * 2u] = uint8_t(v);
+                            ct16[(size_t(y) * w16 + x) * 2u + 1u] = uint8_t(v >> 8);
+                        }
+                ct16AsT4(ct16.data(), w, h, indices);
+                for (size_t i = 0; i < indices.size(); ++i)
+                {
+                    const uint32_t c = palette[indices[i]], a = std::min<uint32_t>(255u, c >> 24);
+                    texture->rgba[i] = (c & 0xFFFFFFu) | a << 24;
+                }
+            }
+            for (const Upload *u : asCt16 ? std::vector<const Upload *>{} : pixels)
                 for (uint32_t y = std::max(py, u->y); y < std::min(py + h, u->y + u->h); ++y)
                     for (uint32_t x = std::max(px, u->x); x < std::min(px + w, u->x + u->w); ++x)
                     {
@@ -2054,12 +2089,26 @@ namespace jc2
             g.view = TextureView{};
             g.view.texture = texture;
             g.view.key = texture->key;
+            return true;
+        }
+        const TextureView *gsPicture(const uint8_t *ram, uint32_t record, uint64_t texa)
+        {
+            if (record < 0x100000u || record + 0x60u > 0x2000000u || g_uploads.empty())
+                return nullptr;
+            const uint64_t tex0 = r64(ram, record + 0x20);
+            const uint32_t place = r32(ram, record + 0x10), size = r32(ram, record + 0x14);
+            const uint32_t px = place & 0xFFFFu, py = place >> 16, w = size & 0xFFFFu, h = size >> 16;
+            GsPicture &g = g_gsPictures[record];
+            if (!gsDecode(ram, tex0, px, py, w, h, texa, 0x3A00000000000000ull | record, g))
+                return nullptr;
             // The record's place is in its page; the picture fills it (su, sv: page size over picture size).
             const float pw = float(1u << ((tex0 >> 26) & 15u)), ph = float(1u << ((tex0 >> 30) & 15u));
             g.view.su = pw / float(w), g.view.ou = -float(px) / float(w);
             g.view.sv = ph / float(h), g.view.ov = -float(py) / float(h);
             return &g.view;
         }
+        // A whole texture page (TEX0's TW x TH from its TBP) as uploaded: the 2D drawer's GS packets (the forest map).
+        std::map<std::pair<uint64_t, uint64_t>, GsPicture> g_gsPages; // by (TEX0's TBP TBW PSM TW TH CBP CPSM CSA, TEXA)
 
         // A record outside the banks (an effect's own, made when it uploads a picture): the picture of a loaded
         // resource's TIM2 with the same size and the same TEX0 but for where it went (TBP, TBW, CBP, CSA: a picture's
@@ -3447,10 +3496,27 @@ namespace jc2
             g_fades.clear();
             g_effects.clear();
             g_gsPictures.clear();
+            g_gsPages.clear();
             g_uploadedViews.clear();
             g_renderedPages.clear();
             g_renderedViews.clear();
         }
+    }
+
+    // A texture page as uploaded (TEX0: TBP, TBW, PSM, TW x TH, the CLUT at CBP), for GS packets drawn as they are.
+    std::shared_ptr<const bozo::render::Texture> gsPage(const uint8_t *ram, uint64_t tex0, uint64_t texa)
+    {
+        constexpr uint64_t kPage = 0x3FFFull | 0x3Full << 14 | 0x3Full << 20 | 0xFull << 26 | 0xFull << 30 |
+                                   0x3FFFull << 37 | 0xFull << 51 | 0x1Full << 56;
+        const uint64_t page = tex0 & kPage;
+        const uint32_t tw = uint32_t(page >> 26) & 15u, th = uint32_t(page >> 30) & 15u;
+        if (tw > 10u || th > 10u)
+            return nullptr;
+        GsPicture &g = g_gsPages[{page, texa}];
+        const uint64_t key = 0x3C00000000000000ull | ((page * 0x9E3779B97F4A7C15ull ^ texa) & 0x00FFFFFFFFFFFFFFull);
+        if (!gsDecode(ram, page, 0, 0, 1u << tw, 1u << th, texa, key, g))
+            return nullptr;
+        return g.view.texture;
     }
 
     // The uploads noted (GS pages and where their pixels are in RAM): a state saved before they were saved has
