@@ -1377,3 +1377,36 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   sample from the cell's first texel centre to its last (the GS sprite is cw - 1 pixels wide: one texel a pixel). A
   scan of the travel menu and the field menu at both aspects finds no line left (the picture tiles clamp to their own
   picture and had none).
+
+## The port's options in the game's Options page (2026-12-03)
+
+The owner asked for video, cheats and quit in the game itself, "drawn completely, not a fallback to F2".
+
+- **The page**: 0x48B830(task, page) runs it each frame. page+0 is the sub-page (0 the list), +0x24 the cursor, +0x28
+  the widget 0x2BAE50. 0x48D1D0 builds the list (4 entries, ids {2,3,4,5} from 0x662500, strings 65-68: Settings,
+  Sound, Adjust TV, Initialize) and 0x48D2F0 the description. The port overrides 0x48B830: its own step and draw, then
+  the game's.
+- **The look, from the game's draws** (`JC2_TRACE_PICTURES=1`: `[jc2:picture]`, `[jc2:textobj]`, `[jc2:box]`): a
+  button is a style 2 box fill at (48, y) 176 x 48 (42345b80 / 130e1a80; selected 47396080 / 18131f80) framed by
+  picture 0x631's parts (corners 15-18, edges 11-14), its label in font slot 1 centred at (136, y + 14), white (colour
+  3) or yellow (7). The cursor is picture 0x632 part 0 at (0, y + 8), its palette animated. The description panel is
+  at (240, 16) 320 x 80, text slot 0 at (256, 32) and (256, 56).
+- **runtime/jc2_ui.h**: the 2D drawers (runtime/jc2_2d.cpp) as an API: `ui::picture`, `ui::text`, `ui::box`,
+  `ui::panel`, `ui::textWidth`, and a filter that sees each of the game's draws first (change or drop). The refactor
+  draws pixel-identical to before.
+- **runtime/jc2_menu.cpp**: Video, Cheats and Quit Game below Initialize, 48 apart, sliding in with the game's list.
+  While one has the focus the filter turns Initialize white, un-highlights its box, hides the game's cursor (its
+  palette is reused for ours) and replaces the description. A page opens to the right of the list (rows 28 high, the
+  cursor on the panel's edge so the widescreen HUD anchoring keeps them together).
+  - Video: the rows from the engine's video settings (widescreen, render scale, anti-aliasing, texture filtering,
+    display mode, frame rate), applied and saved with `video::post`; `--hidden` runs have Widescreen only.
+  - Cheats: Win battles, Forest exits, Warp to exit (the F2 cheats).
+  - Quit Game: No / Yes, Yes stops the host.
+- **Input**: the pad is wrapped (`installMenuPad`). With the game's cursor on Initialize, a newly pressed Down is kept
+  from the game (else its list wraps to Settings) and moves the focus to Video; while the port has the focus the game
+  sees an idle pad and its pad records (*0x6C4898, *0x6C489C) are cleared. Up from Video, Triangle, or leaving the
+  list page gives the focus back.
+- Checked headless (`build/scratch/wide/menu_port.pad` on `s26000_options.state`): Down to Video, Widescreen On (the
+  picture goes 16:9 in the next frame), Cheats > Win battles On, Quit > Yes ends the run; Up from Video returns to
+  Initialize and Up again to Adjust TV. Initialize's own dialog still opens and covers the port's buttons. The video
+  rows other than Widescreen are not yet tried in a shown window.

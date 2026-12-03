@@ -11,6 +11,7 @@
 // buffer 1, linked by layer into the GIF ordering table (0x13DE70). Here the TIM2 picture is decoded from EE RAM and the
 // quad drawn by the renderer: no GS upload, no packet. The node is still marked uploaded (+0x20 bit 0) by the game's own
 // 0x161380 (it fills the 0x60-byte records the quads read), until that routine's GS transfer is replaced as well.
+#include "jc2_ui.h"
 #include "bozo/port.h"
 #include "bozo/render/renderer.h"
 #include <algorithm>
@@ -33,6 +34,8 @@ namespace jc2
     namespace
     {
         uint64_t g_textFrame = 1; // 2D frames flushed (JC2_TRACE_TEXT: a string not drawn in the last one is new)
+        const uint8_t *g_ram = nullptr; // EE memory, from the game's first 2D draw (the port's own draws read through it)
+        ui::Filter g_filter;            // the port's screens: what the game draws, changed or dropped
         constexpr uint32_t kDrawPicture = 0x00161D50u;
         constexpr uint32_t kResourceList = 0x006C47D4u;
         constexpr float kOriginX = 2048.0f - 320.0f, kOriginY = 2048.0f - 224.0f;
@@ -212,50 +215,29 @@ namespace jc2
         std::vector<Quad> quads;
         uint32_t serial = 0;
 
-        // 0x161D50(object), natively.
-        void drawPicture(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        // The resource node of a picture id (the list at 0x6C47D4), 0 when not loaded.
+        uint32_t resourceNode(const uint8_t *ram, uint32_t id)
         {
-            const uint32_t object = ctx->r[4].uw[0], ra = ctx->r[31].uw[0];
-            const uint32_t id = r32(ram, object), part = r32(ram, object + 4);
             uint32_t node = r32(ram, kResourceList);
             for (unsigned guard = 0; node && r32(ram, node) != id && guard < 4096; ++guard)
                 node = r32(ram, node + 0x24);
-            const int32_t targetW = static_cast<int32_t>(r32(ram, object + 0x10)),
-                          targetH = static_cast<int32_t>(r32(ram, object + 0x14));
-            if (!node || !r32(ram, node + 0xC) || part >= r32(ram, node + 4) || !targetW || !targetH)
-            {
-                ctx->pc = ra;
-                return;
-            }
-            if (!(r32(ram, node + 0x20) & 1u))
-            {
-                // Not uploaded yet: the game's own drawer this once, as a tail call (its upload fills the GS records the
-                // quads read, marks the node and may wait: a stop there resumes inside the game's code). Drawn natively
-                // from the next frame on.
-                rt->functions.generated(kDrawPicture)(ram, ctx, rt);
-                return;
-            }
-            static bool warned = false;
-            if (!warned && (r32(ram, object + 0x2C) || r32(ram, object + 0x1C)))
-            {
-                warned = true;
-                std::fprintf(stderr, "[jc2:2d] picture 0x%x part %u with palette %u, rotation %d, mip %u: not drawn yet\n",
-                             id, part, r32(ram, object + 0x20), static_cast<int32_t>(r32(ram, object + 0x2C)),
-                             r32(ram, object + 0x1C));
-            }
-            const uint32_t descriptor = r32(ram, node + 8) + part * 0x1Cu;
+            return node;
+        }
+
+        // A picture part's quads (the drawer's arguments, from its object or from the port's own UI).
+        void pictureQuads(const uint8_t *ram, uint32_t node, const ui::Picture &a)
+        {
+            const uint32_t descriptor = r32(ram, node + 8) + a.part * 0x1Cu;
             const uint32_t first = r32(ram, descriptor), count = r32(ram, descriptor + 4);
             const uint32_t tiles = r32(ram, descriptor + 8), records = r32(ram, descriptor + 0xC);
             const float partW = static_cast<float>(r32(ram, descriptor + 0x10)),
                         partH = static_cast<float>(r32(ram, descriptor + 0x14));
-            const float sx = targetW < 0 || partW <= 0 ? 1.0f : targetW / partW;
-            const float sy = targetH < 0 || partH <= 0 ? 1.0f : targetH / partH;
-            const float ox = static_cast<float>(static_cast<int32_t>(r32(ram, object + 8)));
-            const float oy = static_cast<float>(static_cast<int32_t>(r32(ram, object + 0xC)));
-            const uint32_t colour = r32(ram, object + 0x18), flips = r32(ram, object + 0x28);
+            const float sx = a.w < 0 || partW <= 0 ? 1.0f : a.w / partW;
+            const float sy = a.h < 0 || partH <= 0 ? 1.0f : a.h / partH;
+            const float ox = static_cast<float>(a.x), oy = static_cast<float>(a.y);
+            const uint32_t colour = a.colour, flips = a.flips;
             const uint32_t rgba = (colour >> 24) | ((colour >> 16) & 0xFFu) << 8 | ((colour >> 8) & 0xFFu) << 16 |
                                   (colour & 0xFFu) << 24;
-            const uint32_t layer = r32(ram, object + 0x24);
             // The TIM2 file: 0x20 bytes into the loaded file; its pictures follow its 16-byte header, each its total size.
             const uint32_t tim = r32(ram, node + 0xC) + 0x20;
             const uint16_t total = r16(ram, tim + 6);
@@ -271,7 +253,7 @@ namespace jc2
                 const uint32_t index = first + j;
                 if (index >= starts.size())
                     break;
-                auto texture = picture(ram, starts[index], r32(ram, object + 0x20));
+                auto texture = picture(ram, starts[index], a.palette);
                 if (!texture)
                     continue;
                 const uint32_t tile = tiles + 16 * j, record = records + 0x60 * j;
@@ -298,7 +280,7 @@ namespace jc2
                 if (flips & 2u)
                     std::swap(v0, v1);
                 Quad q;
-                q.layer = layer * 2;
+                q.layer = a.layer * 2;
                 q.serial = serial++;
                 q.texture = std::move(texture);
                 auto vertex = [&](float x, float y, float s, float t) {
@@ -310,12 +292,54 @@ namespace jc2
                     p.rgba = rgba;
                     return p;
                 };
-                const bozo::render::Vertex a = vertex(x0, y0, u0, v0), b = vertex(x1, y0, u1, v0),
-                                           c = vertex(x0, y1, u0, v1), d = vertex(x1, y1, u1, v1);
-                q.v[0] = a, q.v[1] = b, q.v[2] = c, q.v[3] = b, q.v[4] = d, q.v[5] = c;
+                const bozo::render::Vertex va = vertex(x0, y0, u0, v0), vb = vertex(x1, y0, u1, v0),
+                                           vc = vertex(x0, y1, u0, v1), vd = vertex(x1, y1, u1, v1);
+                q.v[0] = va, q.v[1] = vb, q.v[2] = vc, q.v[3] = vb, q.v[4] = vd, q.v[5] = vc;
                 quads.push_back(std::move(q));
             }
+        }
+
+        // 0x161D50(object), natively.
+        void drawPicture(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            g_ram = ram;
+            const uint32_t object = ctx->r[4].uw[0], ra = ctx->r[31].uw[0];
+            ui::Picture a;
+            a.id = r32(ram, object), a.part = r32(ram, object + 4);
+            a.x = int32_t(r32(ram, object + 8)), a.y = int32_t(r32(ram, object + 0xC));
+            a.w = int32_t(r32(ram, object + 0x10)), a.h = int32_t(r32(ram, object + 0x14));
+            a.colour = r32(ram, object + 0x18), a.palette = r32(ram, object + 0x20), a.layer = r32(ram, object + 0x24);
+            a.flips = r32(ram, object + 0x28);
+            const uint32_t node = resourceNode(ram, a.id);
+            if (!node || !r32(ram, node + 0xC) || a.part >= r32(ram, node + 4) || !a.w || !a.h)
+            {
+                ctx->pc = ra;
+                return;
+            }
+            if (!(r32(ram, node + 0x20) & 1u))
+            {
+                // Not uploaded yet: the game's own drawer this once, as a tail call (its upload fills the GS records the
+                // quads read, marks the node and may wait: a stop there resumes inside the game's code). Drawn natively
+                // from the next frame on.
+                rt->functions.generated(kDrawPicture)(ram, ctx, rt);
+                return;
+            }
+            static bool warned = false;
+            if (!warned && (r32(ram, object + 0x2C) || r32(ram, object + 0x1C)))
+            {
+                warned = true;
+                std::fprintf(stderr, "[jc2:2d] picture 0x%x part %u with palette %u, rotation %d, mip %u: not drawn yet\n",
+                             a.id, a.part, a.palette, static_cast<int32_t>(r32(ram, object + 0x2C)), r32(ram, object + 0x1C));
+            }
+            if (static const bool tracePictures = std::getenv("JC2_TRACE_PICTURES") != nullptr; tracePictures)
+                std::printf("[jc2:picture] frame %llu: 0x%x part %u at (%d, %d) size (%d, %d) colour %08x palette %u layer %u "
+                            "flips %u from 0x%x\n",
+                            (unsigned long long)g_textFrame, a.id, a.part, a.x, a.y, a.w, a.h, a.colour, a.palette, a.layer,
+                            a.flips, ra);
             ctx->pc = ra;
+            if (g_filter.picture && !g_filter.picture(a))
+                return;
+            pictureQuads(ram, node, a);
         }
 
         // ---- Text: 0x1636E0(text), a string in a grid bitmap font ----
@@ -369,11 +393,10 @@ namespace jc2
             return out;
         }
 
-        void drawText(uint8_t *ram, R5900Context *ctx, Runtime *)
+        // A string's quads (the drawer's arguments, from its text object or from the port's own UI).
+        void textQuads(const uint8_t *ram, const ui::Text &a)
         {
-            const uint32_t text = ctx->r[4].uw[0];
-            ctx->pc = ctx->r[31].uw[0];
-            const uint32_t slot = r32(ram, text + 0x40);
+            const uint32_t slot = a.slot;
             if (slot >= 6)
             {
                 static bool warned = false;
@@ -400,41 +423,20 @@ namespace jc2
                     break;
                 chars += c;
             }
-            std::string str;
-            for (uint32_t k = 0; k < 0x40; ++k)
-            {
-                const char c = static_cast<char>(ram[(text + k) & 0x1FFFFFFu]);
-                if (!c)
-                    break;
-                str += c;
-            }
-            // JC2_TRACE_TEXT=1: each string drawn, again each time it comes back after a frame without it (what a box
-            // shows, or would; a line said twice is logged twice).
-            static const bool traceText = std::getenv("JC2_TRACE_TEXT") != nullptr;
-            if (traceText)
-            {
-                static std::map<std::string, uint64_t> lastDrawn; // the 2D frame it was last drawn in
-                uint64_t &last = lastDrawn[str];
-                const bool shown = last != 0 && last + 1 >= g_textFrame;
-                last = g_textFrame;
-                if (!shown)
-                    std::printf("[jc2:text] slot %u at (%d, %d): \"%s\"\n", slot, int32_t(r32(ram, text + 0x44)),
-                                int32_t(r32(ram, text + 0x48)), str.c_str());
-            }
+            const std::string &str = a.str;
             auto isCode = [](uint8_t c) { return c >= 0xB1 && c <= 0xB9; };
             uint32_t visible = 0;
             for (char c : str)
                 visible += isCode(static_cast<uint8_t>(c)) ? 0u : 1u;
-            float x = static_cast<float>(static_cast<int32_t>(r32(ram, text + 0x44)));
-            const float y = static_cast<float>(static_cast<int32_t>(r32(ram, text + 0x48)));
-            const uint32_t align = r32(ram, text + 0x58);
-            if (align == 1)
+            float x = static_cast<float>(a.x);
+            const float y = static_cast<float>(a.y);
+            if (a.align == 1)
                 x -= static_cast<float>(visible * cw);
-            else if (align == 2)
+            else if (a.align == 2)
                 x -= static_cast<float>(visible * cw / 2);
-            const float advance = static_cast<float>(static_cast<int32_t>(cw) + static_cast<int32_t>(r32(ram, text + 0x5C)));
-            const uint32_t layer = r32(ram, text + 0x4C), alpha = r32(ram, text + 0x50) & 0xFFu;
-            uint32_t colourEntry = std::min<uint32_t>(r32(ram, text + 0x54), 8u);
+            const float advance = static_cast<float>(static_cast<int32_t>(cw) + a.extra);
+            const uint32_t layer = a.layer, alpha = a.alpha & 0xFFu;
+            uint32_t colourEntry = std::min<uint32_t>(a.colour, 8u);
             const uint8_t *picture0 = file.data() + 0x10; // the TIM2's first picture
             for (char c : str)
             {
@@ -484,13 +486,51 @@ namespace jc2
                         p.rgba = rgba;
                         return p;
                     };
-                    const auto a = vtx(x0, y0, u0, v0), b = vtx(x1, y0, u1, v0), cc = vtx(x0, y1, u0, v1),
-                               d = vtx(x1, y1, u1, v1);
-                    q.v[0] = a, q.v[1] = b, q.v[2] = cc, q.v[3] = b, q.v[4] = d, q.v[5] = cc;
+                    const auto va = vtx(x0, y0, u0, v0), vb = vtx(x1, y0, u1, v0), vc = vtx(x0, y1, u0, v1),
+                               vd = vtx(x1, y1, u1, v1);
+                    q.v[0] = va, q.v[1] = vb, q.v[2] = vc, q.v[3] = vb, q.v[4] = vd, q.v[5] = vc;
                     quads.push_back(std::move(q));
                 }
                 x += advance;
             }
+        }
+
+        void drawText(uint8_t *ram, R5900Context *ctx, Runtime *)
+        {
+            g_ram = ram;
+            const uint32_t text = ctx->r[4].uw[0];
+            ctx->pc = ctx->r[31].uw[0];
+            ui::Text a;
+            for (uint32_t k = 0; k < 0x40; ++k)
+            {
+                const char c = static_cast<char>(ram[(text + k) & 0x1FFFFFFu]);
+                if (!c)
+                    break;
+                a.str += c;
+            }
+            a.slot = r32(ram, text + 0x40);
+            a.x = int32_t(r32(ram, text + 0x44)), a.y = int32_t(r32(ram, text + 0x48));
+            a.layer = r32(ram, text + 0x4C), a.alpha = r32(ram, text + 0x50), a.colour = r32(ram, text + 0x54);
+            a.align = r32(ram, text + 0x58), a.extra = int32_t(r32(ram, text + 0x5C));
+            if (static const bool tracePictures = std::getenv("JC2_TRACE_PICTURES") != nullptr; tracePictures)
+                std::printf("[jc2:textobj] frame %llu: slot %u at (%d, %d) layer %u alpha %u colour %u align %u extra %d \"%s\"\n",
+                            (unsigned long long)g_textFrame, a.slot, a.x, a.y, a.layer, a.alpha, a.colour, a.align, a.extra,
+                            a.str.c_str());
+            // JC2_TRACE_TEXT=1: each string drawn, again each time it comes back after a frame without it (what a box
+            // shows, or would; a line said twice is logged twice).
+            static const bool traceText = std::getenv("JC2_TRACE_TEXT") != nullptr;
+            if (traceText)
+            {
+                static std::map<std::string, uint64_t> lastDrawn; // the 2D frame it was last drawn in
+                uint64_t &last = lastDrawn[a.str];
+                const bool shown = last != 0 && last + 1 >= g_textFrame;
+                last = g_textFrame;
+                if (!shown)
+                    std::printf("[jc2:text] slot %u at (%d, %d): \"%s\"\n", a.slot, a.x, a.y, a.str.c_str());
+            }
+            if (g_filter.text && !g_filter.text(a))
+                return;
+            textQuads(ram, a);
         }
 
         // ---- Numbers: 0x163770(number), a value drawn as text ----
@@ -526,29 +566,17 @@ namespace jc2
         constexpr uint32_t kDrawBoxFill = 0x00167270u;
         constexpr uint32_t kBoxStyles = 0x004E80D0u;
 
-        void drawBoxFill(uint8_t *ram, R5900Context *ctx, Runtime *)
+        // A box fill's quad (the drawer's arguments, from its box object or from the port's own UI).
+        void boxQuads(const uint8_t *ram, const ui::Box &a)
         {
-            const uint32_t box = ctx->r[4].uw[0];
-            ctx->pc = ctx->r[31].uw[0];
-            const uint32_t style = kBoxStyles + r32(ram, box) * 0xB4u;
+            const uint32_t style = kBoxStyles + a.style * 0xB4u;
             const int32_t l = static_cast<int32_t>(r32(ram, style + 0xA4)), t = static_cast<int32_t>(r32(ram, style + 0xA8)),
                           r = static_cast<int32_t>(r32(ram, style + 0xAC)), b = static_cast<int32_t>(r32(ram, style + 0xB0));
             if (l < 0)
                 return;
-            if (static_cast<int32_t>(r32(ram, box + 0x30)) != -1)
-            {
-                static bool warned = false;
-                if (!warned)
-                {
-                    std::fprintf(stderr, "[jc2:2d] animated box fill: drawn at its full size\n");
-                    warned = true;
-                }
-            }
-            const float x0 = static_cast<float>(static_cast<int32_t>(r32(ram, box + 4)) + l);
-            const float y0 = static_cast<float>(static_cast<int32_t>(r32(ram, box + 8)) + t);
-            const float x1 = x0 + static_cast<float>(static_cast<int32_t>(r32(ram, box + 0xC)) - l - r);
-            const float y1 = y0 + static_cast<float>(static_cast<int32_t>(r32(ram, box + 0x10)) - t - b);
-            const uint32_t mod = r32(ram, box + 0x28);
+            const float x0 = static_cast<float>(a.x + l), y0 = static_cast<float>(a.y + t);
+            const float x1 = x0 + static_cast<float>(a.w - l - r), y1 = y0 + static_cast<float>(a.h - t - b);
+            const uint32_t mod = a.mod;
             auto colour = [&](uint32_t c) {
                 uint32_t out = 0;
                 for (int k = 0; k < 4; ++k)
@@ -565,15 +593,115 @@ namespace jc2
                 p.rgba = colour(c);
                 return p;
             };
-            const auto tl = vtx(x0, y0, r32(ram, box + 0x18)), bl = vtx(x0, y1, r32(ram, box + 0x1C)),
-                       tr = vtx(x1, y0, r32(ram, box + 0x20)), br = vtx(x1, y1, r32(ram, box + 0x24));
+            const auto tl = vtx(x0, y0, a.colours[0]), bl = vtx(x0, y1, a.colours[1]), tr = vtx(x1, y0, a.colours[2]),
+                       br = vtx(x1, y1, a.colours[3]);
             Quad q;
-            q.layer = r32(ram, box + 0x2C) * 2 + 1;
+            q.layer = a.layer * 2 + 1;
             q.serial = serial++;
             q.v[0] = tl, q.v[1] = tr, q.v[2] = bl, q.v[3] = tr, q.v[4] = br, q.v[5] = bl;
             quads.push_back(std::move(q));
         }
+
+        void drawBoxFill(uint8_t *ram, R5900Context *ctx, Runtime *)
+        {
+            g_ram = ram;
+            const uint32_t box = ctx->r[4].uw[0];
+            ctx->pc = ctx->r[31].uw[0];
+            if (static_cast<int32_t>(r32(ram, box + 0x30)) != -1)
+            {
+                static bool warned = false;
+                if (!warned)
+                {
+                    std::fprintf(stderr, "[jc2:2d] animated box fill: drawn at its full size\n");
+                    warned = true;
+                }
+            }
+            ui::Box a;
+            a.style = r32(ram, box), a.x = int32_t(r32(ram, box + 4)), a.y = int32_t(r32(ram, box + 8));
+            a.w = int32_t(r32(ram, box + 0xC)), a.h = int32_t(r32(ram, box + 0x10));
+            for (int k = 0; k < 4; ++k)
+                a.colours[k] = r32(ram, box + 0x18 + 4 * k);
+            a.mod = r32(ram, box + 0x28), a.layer = r32(ram, box + 0x2C);
+            if (static const bool tracePictures = std::getenv("JC2_TRACE_PICTURES") != nullptr; tracePictures)
+                std::printf("[jc2:box] frame %llu: style %u at (%d, %d) size (%d, %d) colours %08x %08x %08x %08x mod %08x "
+                            "layer %u\n",
+                            (unsigned long long)g_textFrame, a.style, a.x, a.y, a.w, a.h, a.colours[0], a.colours[1],
+                            a.colours[2], a.colours[3], a.mod, a.layer);
+            if (g_filter.box && !g_filter.box(a))
+                return;
+            boxQuads(ram, a);
+        }
+
     } // namespace
+
+    namespace ui
+    {
+        void setFilter(const Filter &filter) { g_filter = filter; }
+
+        bool picture(const Picture &a)
+        {
+            if (!g_ram)
+                return false;
+            const uint32_t node = resourceNode(g_ram, a.id);
+            if (!node || !r32(g_ram, node + 0xC) || a.part >= r32(g_ram, node + 4) || !(r32(g_ram, node + 0x20) & 1u))
+                return false;
+            pictureQuads(g_ram, node, a);
+            return true;
+        }
+
+        void text(const Text &a)
+        {
+            if (g_ram)
+                textQuads(g_ram, a);
+        }
+
+        void box(const Box &a)
+        {
+            if (g_ram)
+                boxQuads(g_ram, a);
+        }
+
+        // As the game's menus build a framed box (traced on the Options page): the style 2 fill, and picture 0x631's
+        // corners (parts 16, 18 top, 15, 17 bottom: 32 x 32), top and bottom edges (14, 11: 32 high) and sides (12, 13:
+        // 32 wide). A selected button's fill is lit from the left.
+        void panel(int32_t x, int32_t y, int32_t w, int32_t h, bool selected, uint32_t layer)
+        {
+            Box fill;
+            fill.x = x, fill.y = y, fill.w = w, fill.h = h, fill.layer = layer;
+            if (selected)
+            {
+                fill.colours[0] = fill.colours[1] = 0x47396080u;
+                fill.colours[2] = fill.colours[3] = 0x18131F80u;
+            }
+            box(fill);
+            auto part = [&](uint32_t p, int32_t px, int32_t py, int32_t pw, int32_t ph) {
+                Picture a;
+                a.id = 0x631, a.part = p, a.x = px, a.y = py, a.w = pw, a.h = ph, a.layer = layer;
+                picture(a);
+            };
+            part(16, x, y, 32, 32);
+            part(18, x + w - 32, y, 32, 32);
+            part(15, x, y + h - 32, 32, 32);
+            part(17, x + w - 32, y + h - 32, 32, 32);
+            if (w > 64)
+            {
+                part(14, x + 32, y, w - 64, 32);
+                part(11, x + 32, y + h - 32, w - 64, 32);
+            }
+            if (h > 64)
+            {
+                part(12, x, y + 32, 32, h - 64);
+                part(13, x + w - 32, y + 32, 32, h - 64);
+            }
+        }
+
+        int32_t textWidth(uint32_t slot, const std::string &str)
+        {
+            if (!g_ram || slot >= 6)
+                return 0;
+            return int32_t(str.size() * r32(g_ram, kFontSlots + slot * 0xA0u + 0x68));
+        }
+    } // namespace ui
 
     // Widescreen (16:9): the game's 640 x 448 2D sits in the middle of a picture 853 wide. An untextured box across the
     // whole 640 (a menu's dimming, a cutscene's bars) spans the wider picture. The HUD goes to the edges: the quads are

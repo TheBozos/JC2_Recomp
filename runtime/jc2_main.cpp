@@ -6,7 +6,10 @@
 #include "bozo/libs/libraries.h"
 #include "bozo/port.h"
 #include "jc2_functions.h"
+#include "jc2_menu.h"
 #include <array>
+#include <cmath>
+#include <iterator>
 #include <algorithm>
 #include <functional>
 #include <cstdio>
@@ -235,6 +238,7 @@ static int run(int argc, char **argv)
     bozo::port::Registry registry;
     jc2::install(d.runtime(), registry);
     jc2::installDraw(d.runtime(), registry);
+    jc2::installMenu(registry);
     jc2::installMeshes(d.runtime(), registry);
     jc2::installDebugOverrides(registry);
     jc2::installIpu(registry);
@@ -291,6 +295,58 @@ static int run(int argc, char **argv)
     if (window && options.padScript.empty())
         host.libraries().pad.input = &devices;
 #endif
+    // The port's options in the game's Options page (jc2_menu.cpp): its pad wrapped, the video settings and the way out.
+    jc2::installMenuPad(host.libraries().pad);
+    {
+        jc2::MenuHost menu;
+        menu.quit = [&] { host.requestStop(); };
+#ifdef JC2_WITH_WINDOW
+        if (window && !windowOptions.hidden)
+        {
+            namespace video = bozo::app::video;
+            // Each row: its values, and the settings they stand for.
+            static const float scales[] = {1.0f, 1.5f, 2.0f, 3.0f, 4.0f};
+            static const int samples[] = {0, 2, 4, 8}, smoothing[] = {0, 1, 4, 16}, rates[] = {0, -1};
+            auto settings = [] {
+                const video::Shared shared = video::shared();
+                return shared.open ? shared.applied : video::edited();
+            };
+            auto nearest = [](auto value, const auto &table) {
+                int best = 0;
+                for (int k = 0; k < int(std::size(table)); ++k)
+                    if (std::abs(double(table[k]) - double(value)) < std::abs(double(table[best]) - double(value)))
+                        best = k;
+                return best;
+            };
+            menu.video = [=] {
+                const video::Settings s = settings();
+                return std::vector<jc2::MenuChoice>{
+                    {"Widescreen", {"Off", "On"}, s.widescreen ? 1 : 0},
+                    {"Resolution", {"1x", "1.5x", "2x", "3x", "4x"}, nearest(s.renderScale, scales)},
+                    {"Anti-alias", {"Off", "2x", "4x", "8x"}, nearest(s.antiAliasing, samples)},
+                    {"Textures", {"As PS2", "Smooth", "Smooth 4x", "Smooth 16x"}, nearest(s.textureSmoothing, smoothing)},
+                    {"Display", {"Window", "Full screen", "Borderless"}, int(s.mode)},
+                    {"Frame rate", {"60", "Monitor"}, s.frameRate == -1 ? 1 : 0},
+                };
+            };
+            menu.setVideo = [=](int row, int value) {
+                video::Settings s = settings();
+                switch (row)
+                {
+                case 0: s.widescreen = value == 1; break;
+                case 1: s.renderScale = scales[value]; break;
+                case 2: s.antiAliasing = samples[value]; break;
+                case 3: s.textureSmoothing = smoothing[value]; break;
+                case 4: s.mode = video::WindowMode(value); break;
+                case 5: s.frameRate = rates[value]; break;
+                default: return;
+                }
+                video::post(s, true); // applied at the window's next frame, and saved to video.ini
+            };
+        }
+#endif
+        jc2::setMenuHost(std::move(menu));
+    }
     host.onAudio = [&](uint64_t, const int16_t *pcm, size_t count)
     {
         if (recording.isOpen())

@@ -37,6 +37,7 @@ namespace jc2
         bool (*g_widescreenQuery)() = nullptr;
         void (*g_pictureAspect)(float) = nullptr;
         bool g_wide = envWidescreen(); // this frame's (game thread)
+        bool g_wideWanted = g_wide;     // without a query (a test run, the headless build): the port's own menu sets it
         bool g_pictureAspectSet = false;
     } // namespace
 
@@ -46,6 +47,8 @@ namespace jc2
         g_pictureAspect = pictureAspect;
     }
     bool widescreen() { return g_wide; }
+    void setWidescreen(bool on) { g_wideWanted = on; }
+    bool widescreenSetting() { return g_widescreenQuery ? g_widescreenQuery() : g_wideWanted; }
 
     namespace
     {
@@ -269,7 +272,7 @@ namespace jc2
         renderer.publishOverlay();
         renderer.endFrame();
         // The widescreen switch, read between frames (the window's settings may change it at any time).
-        const bool wide = g_widescreenQuery ? g_widescreenQuery() : g_wide;
+        const bool wide = widescreenSetting();
         if (wide != g_wide || !g_pictureAspectSet)
         {
             g_wide = wide;

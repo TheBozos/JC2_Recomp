@@ -451,6 +451,8 @@ namespace jc2
     // (Yagiluna) before a hit lands, and a copy brings a value back.
     std::atomic<bool> g_winBattles{false};
     void requestWinBattles(bool on) { g_winBattles = on; }
+    bool winBattles() { return g_winBattles; }
+    bool exitsOpen() { return g_openExits; }
     const bool traceBattle = std::getenv("JC2_TRACE_BATTLE") != nullptr;
     constexpr uint32_t kApplyHit = 0x00275890u;
     void applyHit(uint8_t *ram, R5900Context *ctx, Runtime *rt)
