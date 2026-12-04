@@ -1870,3 +1870,10 @@ turns it on in `jc2_main.cpp` (`JC2_GS_ALPHA=0`: exact). The Wind Forest's frame
 PCSX2's 80.5/74.1/38.6 (83.0/76.4/40.3 without); Arena -0.21; the regression states move by one level on 814 to
 11,861 pixels. 0.7.21 and 0.7.22 with the switches off draw as 0.7.20. References: `build/scratch/reg12`. (A build
 folder of its own needs `jc2_meshes.pack`, the jc2_meshes_pack target: without it every model is missing.)
+
+**The Earth and Fire forests against PCSX2 (2026-12-04).** Earth Erosion 1 (pad `build/scratch/ff/pe.pad`, frame
+4400; PCSX2 `px/ff1`, frame 9850) reads 26.1/32.5/20.5 against PCSX2's 26.0/32.6/20.5. The white-blue sparkle PCSX2
+showed over the mushroom cap left of Levant is Nico, the fairy circling him: the port draws Nico too, elsewhere along
+the same circle (the dump's frame has Nico at Levant's head, and the replayed dump nothing at the mushroom). Fire Spy 1
+(pad `ff/p.pad`, frame 4400; PCSX2 `px/ff2.pad` with the three Downs 60 frames apart, frame 9960) reads 38.9/28.7/16.9
+against 39.3/28.9/16.9: same models, lighting and Nico. Downs 30 frames apart at the forest picker register only two.
