@@ -1975,3 +1975,21 @@ The Lounge's dialogue (the masked fighter left of the entrance: port `build/scra
 The hub menu's Save (`build/scratch/bt/sv.pad`, PCSX2 `px/sv.pad`, stopped at the question so PCSX2's card is
 left as it is): "Save Your Game", "Do you want to save?" and Yes/No over the dimmed throne room within 0.74 levels a
 cell on average. Every room of the hub menu has now been checked against PCSX2.
+
+## The forest arrival against PCSX2
+Wind Bound 1's arrival (port `build/scratch/bt/pf.pad`, PCSX2 `px/fo1.pad`, 5,220 frames later). The light pillar
+matches. The falling star (chain 0x198D7A0 in resource 3322) is a fan of rays from a centre at alpha 128 to tips at
+0, its colours and alphas in the vertices. Its material has bit 1, and the port took the vertex colour but kept the
+material's alpha: the rays stood solid to their tips. staticColour (jc2_meshes.cpp) now takes the vertex alpha too.
+The mean cell difference at the star went from 4.71 to 2.37; the other frames are unchanged.
+The forest map (lower left) lacked its markers, the grey diamond and Nico's cyan arrow, and its frame was grey where
+the PS2's is white. A PCSX2 GS dump (`snaps/..._20261204233343.gs`) draws the two map packets in the order the game
+commits them to buffer 1. First 0x249B64: the key and circle, a black sprite at alpha 64, the room strips. Then
+0x248E20: the markers and the frame, a dark (72) strip ring and a bright (216) one inside it. The port sorted the two
+like the layered 2D, last call first, so the half-black sprite fell over the frame and the markers. Both packets now
+share one drawing object a frame, their primitives in commit order.
+The diamond was then cyan. The map's 4-bit pages pick their 16-colour CLUT with CSA (TEX0 bits 56 to 60): the diamond
+CSA 14 (grey), the arrow CSA 0 to 3 as it cycles. gsPage's texture key multiplied the page's bits and kept 56 of
+them; in a product, bits 56 and up reach only bits above them: every CSA of a page got one key, and the GPU cache
+gave the diamond the arrow's texture. The key now mixes the high bits down. The map matches PCSX2's
+(`build/scratch/bt/map_zoom3.png`; the arrow's shade is its cycle's phase). The regression states are unchanged.

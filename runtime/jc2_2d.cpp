@@ -280,6 +280,9 @@ namespace jc2
         std::vector<Quad> quads;
         uint32_t serial = 0;
         uint32_t g_objects = 0, g_object = 0;
+        // The GS packets' object (gifPacket2D), 0 until the frame's first: the packets go to buffer 1 as they are
+        // committed and the GS draws them in that order, so they share one object (serials in commit order).
+        uint32_t g_packetObject = 0;
 
         // The resource node of a picture id (the list at 0x6C47D4), 0 when not loaded.
         uint32_t resourceNode(const uint8_t *ram, uint32_t id)
@@ -902,7 +905,7 @@ namespace jc2
             bozo::render::Renderer::instance().drawOverlay(material, q.v, 6, q.texture);
         }
         quads.clear();
-        serial = 0, g_objects = 0;
+        serial = 0, g_objects = 0, g_packetObject = 0;
     }
 
     // ---- GS packets drawn as they are: the forest map ----
@@ -917,7 +920,9 @@ namespace jc2
     // battle results' backdrop).
     void gifPacket2D(const uint8_t *ram, uint32_t at, uint32_t qwords, uint32_t layer, std::vector<bozo::render::Vertex> *behind)
     {
-        g_object = ++g_objects;
+        if (!g_packetObject)
+            g_packetObject = ++g_objects;
+        g_object = g_packetObject;
         struct V
         {
             float x, y, u, v;
@@ -1188,7 +1193,7 @@ namespace jc2
     {
         pictures.clear();
         quads.clear();
-        serial = 0, g_objects = 0;
+        serial = 0, g_objects = 0, g_packetObject = 0;
     }
 
     std::shared_ptr<const bozo::render::Texture> decodeTim2Picture(const uint8_t *header, uint32_t palette, uint64_t key)
