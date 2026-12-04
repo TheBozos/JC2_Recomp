@@ -860,9 +860,8 @@ namespace jc2
                 const uint32_t actor = actorOf(ram, instance);
                 if (!actor)
                     return;
+                // No palette: an actor whose parts are rigid, each drawn with its node's world matrix (see below).
                 palette = r32(ram, actor + ((r32(ram, kFrameParity) & 1u) ? 0x1E4u : 0x1E0u));
-                if (!palette)
-                    return;
             }
 
             bozo::render::MeshDraw draw;
@@ -882,6 +881,9 @@ namespace jc2
                 batch.setsTex0 = true;
             }
             batch.blended = (material.prim & 0x40u) != 0;
+            // PRIM.FGE: the game fogs its models with F = 255 and FOGCOL 0 (every fogged vertex in two PCSX2 GS dumps),
+            // which the GS's (F * C + (255 - F) * FOGCOL) >> 8 makes one level darker, not unchanged.
+            batch.fogged = (material.prim & 0x20u) != 0;
             batch.setsAlpha = batch.setsTest = true;
             batch.setsZbuf = true; // the models write depth (ZBUF.ZMSK off): the submitter keeps the last batch's otherwise
             batch.alpha = material.alpha;
@@ -971,9 +973,26 @@ namespace jc2
                 const uint32_t slots = rigid ? 1u : ((word >> 6) & 3u) + 1u;
                 uint8_t bones[4];
                 std::memcpy(bones, &header.slot, 4);
+                // A strip with no bone (slot 0xFF) belongs to a model of rigid parts (NORM, not skinned): Nico, the
+                // fairy at Levant's side (resource 2641, 14 parts, one a node). The builder leaves the part's node
+                // matrix in the context (+0x10, world space, its scale in the rows) as the static one does. Read
+                // through the palette, slot 255 put all her vertices on one point and only her glow showed.
+                if (skinned && !reuse && bones[0] != 0xFFu && !palette)
+                    continue;
                 if (skinned && !reuse)
                     for (uint32_t k = 0; k < slots; ++k)
                     {
+                        if (bones[k] == 0xFFu)
+                        {
+                            slotPos[k] = readMat(ram, g_context + 0x10);
+                            slotPos[k].m[15] = 1.0f;
+                            slotNrm[k] = slotPos[k];
+                            const float len = std::sqrt(slotPos[k].m[0] * slotPos[k].m[0] + slotPos[k].m[1] * slotPos[k].m[1] +
+                                                        slotPos[k].m[2] * slotPos[k].m[2]);
+                            for (int i = 0; i < 12; ++i)
+                                slotNrm[k].m[i] /= len > 0.0f ? len : 1.0f;
+                            continue;
+                        }
                         const uint32_t b = palette + bones[k] * 0x80u;
                         Mat src = readMat(ram, b);
                         slotPos[k] = src;
@@ -1005,7 +1024,9 @@ namespace jc2
                         float out[4] = {0, 0, 0, 0}, nn[3] = {0, 0, 0};
                         for (uint32_t k = 0; k < slots; ++k)
                         {
-                            const float w = rigid ? (k == 0 ? 1.0f : 0.0f) : sv.rgba[k] / 255.0f;
+                            // A rigid part's strip (no bone): its one matrix in full; its RGBA bytes are colours (127), not
+                            // weights (read as 127 / 255, Nico was drawn half size, pulled toward the world's origin).
+                            const float w = rigid || bones[0] == 0xFFu ? (k == 0 ? 1.0f : 0.0f) : sv.rgba[k] / 255.0f;
                             if (w == 0.0f)
                                 continue;
                             float pk[4], nk[4];
@@ -1049,7 +1070,10 @@ namespace jc2
                 }
                 // Triangles of the strip; the program's back-face test: the winding sign starts at |V29.y| x the
                 // strip's sign and is multiplied by V29.x at each vertex.
-                float wind = std::fabs(windY) * (negative ? -1.0f : 1.0f);
+                // A rigid part's strip (no bone) keeps the static format's sign, the reverse of program A's: Nico's
+                // wings (material bit 3, culled) lost all 10 triangles the GS dump shows drawn (TEST 0x51001, ALPHA
+                // 0x48), and keep the 10 with it turned.
+                float wind = std::fabs(windY) * (negative ? -1.0f : 1.0f) * (skinned && bones[0] == 0xFFu ? -1.0f : 1.0f);
                 for (uint32_t i = 0; i < strip.size(); ++i)
                 {
                     if (i >= 2)
@@ -2395,17 +2419,32 @@ namespace jc2
             return false;
         }
 
+        // The Wind Forest dust's own image (GS FBP 0x129): an auxiliary target of the frame's size. JC2_DUST_IMAGE=0
+        // draws the squares onto the screen as before (for comparison).
+        constexpr uint8_t kDustTarget = 3;
+        const bool dustOff = [] {
+            const char *v = std::getenv("JC2_DUST_IMAGE");
+            return v && v[0] == '0';
+        }();
+
         void programD(uint8_t *ram, R5900Context *ctx, Runtime *rt)
         {
             // 0x4314E0(object, position, texture animation, GS parameters, t0, camera index; f12 scale). Read before the
             // routine runs: it advances the animation and builds the game's own packets.
             const uint32_t object = ctx->r[4].uw[0], position = ctx->r[5].uw[0], anim = ctx->r[6].uw[0];
             const uint32_t gs = ctx->r[7].uw[0], cameraIndex = ctx->r[9].uw[0] & 3u, caller = ctx->r[31].uw[0];
-            // t0: a render target, or 0. A frame-sized one (FBW over 4: the 640-wide display buffers) is the screen
-            // given back explicitly (the Wind Forest's light spots pass it after drawing into page 0x3800).
+            // t0: a render target, or 0. A frame-sized one (FBW over 4) is either a display buffer (FBP 0 or 0x46: the
+            // screen given back explicitly) or a 640 x 224 image of its own: the Wind Forest's drifting dust draws its
+            // squares into FBP 0x129 (dustImage below), not onto the screen.
             uint32_t target = ctx->r[8].uw[0];
+            uint32_t dustImage = 0;
             if (target && (target < 0x100000u || target + 0x40u > 0x2000000u || (r32(ram, target + 4) & 0x3Fu) > 4u))
+            {
+                const uint32_t fbp = target >= 0x100000u && target + 0x40u <= 0x2000000u ? r32(ram, target) & 0x1FFu : 0u;
+                if (fbp && fbp != 0x46u && (r32(ram, target + 4) & 0x3Fu) >= 10u)
+                    dustImage = target;
                 target = 0;
+            }
             const float scale = ctx->f[12];
             const bool valid = object >= 0x100000u && object + 0x44u <= 0x2000000u && position >= 0x100000u &&
                                position + 16u <= 0x2000000u;
@@ -2939,7 +2978,56 @@ namespace jc2
                 if (std::getenv("JC2_WATER_NODEPTH"))
                     m.depthTest = false;
             }
-            if (!draw.vertices.empty())
+            if (!draw.vertices.empty() && dustImage && mode == 0x40u && !dustOff)
+            {
+                // The Wind Forest's drifting dust, as the GS dump of Wind Bound 1 shows it: a sprite clears the 640 x
+                // 224 image (FBP 0x129) to the target's colour (+0x30: 0), the squares blend into it ((Cs - Cd) As + Cd),
+                // then the routine's own packet (0x22E47C..0x22E68C) lays the image over the frame: a fan, PRIM 0x15D,
+                // TEX0 the image (TCC 0, TEX1 0: point), ALPHA 0x48 (Cs As + Cd), RGBA 0x80 with alpha 0 at the centre
+                // (2048, 2048) and 0x60 at the corners. The dust lightens the frame toward its edges and never greys
+                // it: drawn onto the screen, the squares veiled the plants in their dark page colours.
+                ++g_effectDraws;
+                const float half = widescreen() ? 320.0f * 4.0f / 3.0f : 320.0f, left = 2048 - half, right = 2048 + half;
+                auto vtx = [](float x, float y, float u, float v, uint32_t rgba) {
+                    bozo::render::Vertex out;
+                    out.x = x, out.y = y, out.z = 0, out.u = u, out.v = v, out.rgba = rgba;
+                    return out;
+                };
+                ScreenDraw clear;
+                clear.material.textured = false;
+                clear.material.directColour = true;
+                clear.material.blend = bozo::render::Material::Blend::Opaque;
+                clear.material.depthTest = clear.material.depthWrite = false;
+                clear.material.target = kDustTarget;
+                uint32_t colour = 0;
+                for (int k = 0; k < 4; ++k)
+                    colour |= std::min<uint32_t>(r32(ram, dustImage + 0x30u + 4u * uint32_t(k)), 255u) << (8 * k);
+                const bozo::render::Vertex c0 = vtx(left, 1824, 0, 0, colour), c1 = vtx(right, 1824, 0, 0, colour),
+                                           c2 = vtx(left, 2272, 0, 0, colour), c3 = vtx(right, 2272, 0, 0, colour);
+                clear.vertices = {c0, c1, c2, c1, c3, c2};
+                g_effects.push_back(std::move(clear));
+
+                draw.material.target = kDustTarget;
+                g_effects.push_back(std::move(draw));
+
+                ScreenDraw over;
+                bozo::render::Material &o = over.material;
+                o.textured = true;
+                o.fromFrame = 1, o.source = kDustTarget;
+                o.frameWidth = 640, o.frameHeight = 224;
+                o.textureAlpha = false;
+                o.nearest = true;
+                o.clampU = o.clampV = true;
+                o.gsBlend = true;
+                o.blendA = 0, o.blendB = 2, o.blendC = 0, o.blendD = 1;
+                o.depthTest = o.depthWrite = false;
+                const bozo::render::Vertex m0 = vtx(2048, 2048, 0.5f, 0.5f, 0x00808080u),
+                                           a = vtx(left, 1824, 0, 0, 0x60808080u), b = vtx(right, 1824, 1, 0, 0x60808080u),
+                                           d = vtx(right, 2272, 1, 1, 0x60808080u), e = vtx(left, 2272, 0, 1, 0x60808080u);
+                over.vertices = {m0, a, b, m0, b, d, m0, d, e, m0, e, a};
+                g_effects.push_back(std::move(over));
+            }
+            else if (!draw.vertices.empty())
             {
                 ++g_effectDraws;
                 g_effects.push_back(std::move(draw));

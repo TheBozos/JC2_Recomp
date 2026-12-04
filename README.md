@@ -38,7 +38,7 @@ effects are still being ported, one draw family at a time. It builds and runs on
 | Code overlays: the 1,383 CodeWarrior modules loaded at run time, each compiled as an image of its own | ✅ |
 | Sound driver (the game's own IOP modules) compiled offline to native C++ over host services | ✅ |
 | Movies (START skips them, as on a PS2), title screen, main menu | ✅ |
-| New game: opening movie, first scenes and dialogue, the Jade Throne Room, the forests; the training forests, the first hatching and the naming screen checked against PS2 footage; the hub's rooms (candle flames, the Room of Life's orbs), the Arena's lesson and the Wind Forest's ground cover checked against PCSX2 | ✅ |
+| New game: opening movie, first scenes and dialogue, the Jade Throne Room, the forests; the training forests, the first hatching and the naming screen checked against PS2 footage; the hub's rooms (candle flames, the Room of Life's orbs), the Arena's lesson, the Wind Forest's ground cover and Nico (the fairy at Levant's side, missing until now) checked against PCSX2 | ✅ |
 | Battles drawn (stage, monsters, effects; Burn Hit and the results screen's backdrop checked against PS2 footage) | ✅ |
 | HUD: the battle's formation panels, SHIELD gauges and portraits; the forest map (Options' Auto-map); the speakers' portraits beside the dialogue boxes, checked against PS2 footage | ✅ |
 | Story: the Water, Earth, Fire and Wind Forests and their Orbs, the Dark Summoning, through the Kaya Gate (chapter 18) | ✅ |
@@ -46,7 +46,7 @@ effects are still being ported, one draw family at a time. It builds and runs on
 | Story: Lilith's Lair, the last battles and the ending credits | ✅ |
 | Sound streams (voice lines, cut-scene audio) ending through the SPU2 interrupt, as on a PS2 | ✅ |
 | Animated IPU textures decoded natively (D001's water) | ✅ |
-| Forest and town effects (VU1 program D: water, rain, spores, fireflies, dust, motes, Nico's glow and trail; program E: the Fire Forest's heat haze; the Wind Forest's drifting dust, drawn into a texture page of its own and checked against PCSX2; the forest arrival's light pillar, checked against PS2 footage) | 🔧 |
+| Forest and town effects (VU1 program D: water, rain, spores, fireflies, dust, motes, Nico's glow and trail; program E: the Fire Forest's heat haze; the Wind Forest's drifting dust (puffs into a texture page, squares into an image of their own laid over the frame), checked against PCSX2; the forest arrival's light pillar, checked against PS2 footage) | 🔧 |
 | Debug teleport (`--scene`, `--warp`), battle launcher (`--battle`, `--battle-group`), story state (`--chapter`, `--subarea`...), `--win-battles` | ✅ |
 | Memory card saves (save at the hub, Continue from the title) | ✅ |
 | Linux build (headless runs match Windows byte for byte; checked in WSL) | ✅ |

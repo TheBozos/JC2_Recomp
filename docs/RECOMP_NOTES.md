@@ -1476,6 +1476,32 @@ no visible veil: its only see-through shapes are a foreground trunk's.
     console's page itself could not be read; its uploads can (VRAM about 380 bytes into the state blob, its 509 bytes past 4 MB being the registers; the exact byte is not pinned down).
   - Regressions: the throne, wa22 and water-orb states pixel-identical. s548660_f15 flips between two pictures from
     run to run (22,744 pixels around the flames), with or without either fix: not a change.
+- **Against PCSX2 (2026-12-04): still a grey grain, not the console's sand streaks.** The squares were drawn onto the
+  screen; on the console they never are. The dump's draw order (`build/scratch/tools/gsorder.py DUMP`, runs of
+  vertices by FRAME, TEX0, PRIM, TEST, ALPHA) shows:
+  1. a sprite clears FBP 0x129 (640 x 224, FBW 10: not a display buffer, those are FBP 0 and 0x46 by parity) to 0;
+  2. the 747 squares blend into FBP 0x129 ((Cs - Cd) As + Cd), not into the frame;
+  3. the routine's own packet (0x22E47C..0x22E68C, constants in the code) lays the image over the frame: a fan, PRIM
+     0x15D, TEX0 0x22802A520 (the image, TCC 0), TEX1 0 (point), ALPHA 0x48 (Cs As + Cd), RGBA 0x80 with alpha 0 at
+     the centre (2048, 2048) and 0x60 at the four corners;
+  4. the screen fade (0x22CF10, already drawn) tints the edges sand (206, 193, 116, alpha 0 to 43).
+  So the dust only lightens, and more toward the screen's edges. Drawn onto the frame, each square pulled the plants
+  toward its dark page colour (about 60, 55, 32): a veil that hid them.
+  - The port: program D's t0 with FBW 10 and an FBP other than 0 or 0x46 is that image. The squares go to an
+    auxiliary target of the frame's size (3), after an opaque clear to the target's colour (+0x30), and the fan
+    from it is drawn after them, all in `g_effects` order (before the haze and the fade). `JC2_DUST_IMAGE=0` draws
+    the squares onto the screen as before.
+  - Checked first, and the same on both: the puff picture (decoded from the dump's video memory, which starts 425
+    bytes into the state blob: `build/scratch/tools/gsvram4.py`; 0 texels differ from the port's), the squares'
+    shape (program D path 0x1630 at VU 0x2C6: p -/+ (s/2, 0, 0), p -/+ (0, 0, s/2); the camera turned 45 degrees
+    shows it as a wide flat strip), their count, sizes and area x alpha (183M against 178M on screen).
+  - PCSX2's software renderer (the dump replayed, `build/scratch/tools/gsplay.py DUMP OUT 13`) shows the same soft
+    streaks as its hardware renderer: the console's look, not an emulator's.
+  - Result (Wind Bound 1, frame 4400): soft sand streaks, plants clear. The dust adds 8.3 / 7.6 / 4.5 to the frame's
+    mean; the dump's squares through the GS's integer maths offline (`fo9/simimage.py`) add 10.4 / 9.6 / 5.1 (float
+    blending would give 7 % more). The port's frame without dust is about 5 levels brighter than the console's: a
+    separate fault.
+  - Regressions: throne, wa22, water-orb and f15 states pixel-identical (before the rigid-part models below).
 
 ## The hatching's bands, looked at again (2026-12-03)
 
@@ -1742,7 +1768,7 @@ The Room of Life, the Arena, Kikinak & Co. and the Lounge, port frame 3300 of th
 CROSS) beside PCSX2 loading the same save (`build/scratch/px/hr2.pad`...; in PCSX2 the hub menu only opens on a CROSS
 once Levant stands on the platform). Same models, textures, lights and effects in all four. The port's picture is
 3-5% brighter everywhere (mean RGB and the 5/50/95% brightness levels over the 4:3 picture), with the same contrast;
-not looked into (PCSX2's output stage may account for it).
+explained below ("The port's picture a level or two brighter"): the GS's modulate and fog roundings.
 
 - The Arena lesson from the same save (hub menu Arena; Left 20 + Up 40 to the lady, Cross every 70 frames;
   `build/scratch/px/ar1.pad` for PCSX2): its dialogue, the battle stage, monsters, the sleep and HUD match PCSX2 frame
@@ -1774,7 +1800,58 @@ Left 40 + Up 15 to the Kumari Gate, Cross: "Select a Forest", Wind, "Yup!", Wind
   clock at 0x2B71C0 instead). Those matrices keep a scale in their w (m[15] = 1.364, 1.667...); the four that matched
   have 1.0. The game multiplies W in with that w forced to 1 (0x1408C0: `vmove.w vf11, vf0`). The port used W as
   read, so every point was divided by the w, and the clumps shrank toward the world's origin. Forcing m[15] = 1 puts
-  all 43 clumps on the console's triangles exactly. Open: the dump holds 2460 cover
-  triangles, not a whole number of the port's 515 a frame; whether the console draws clumps the port does not is
-  not checked yet.
+  all 43 clumps on the console's triangles exactly. The 2460 cover triangles first counted in the dump were
+  several frames' worth: split at each vsync, every frame of the dump holds 685 vertex kicks with the cover's TEX0
+  (0x2005C485DD30AFC0), which make 615 triangles. The port draws 615 too, in three parts (515, 22 and 78) of
+  texture index 4 at frame 4400, and each of the console's 615 has a port twin within 2 pixels: no clump is missing.
   Throne Room states: three parts have a w a hair off 1.0 (13 pixels change); the other captures are unchanged.
+
+## Nico and the other models of rigid parts (2026-12-04)
+
+- Nico, the fairy at Levant's side (resource 2641), showed only her glow. Her model is NORM 00.1 (the static format:
+  17 nodes, 14 parts, no batch headers, bones or bone uploads), drawn through the skinned builder 0x14B230. Each part
+  follows one node (part i: node i + 3); the builder leaves that node's world matrix in the context (+0x10, scale 0.5
+  in its rows) before the part's call, as the static builder does. Her actor has no palette sets (+0x1E0 / +0x1E4
+  zero).
+- The port read her strips as skinned ones, with three faults:
+  - the actor's missing palette ended the draw;
+  - the strips' bone slots are 0xFF (no bone), read through the palette: every vertex on one point;
+  - the strips are not flagged rigid (word 0xE / 0xF), so their RGBA bytes (colours, 127) were read as a weight of
+    127 / 255: the whole part, translation included, at half, pulled toward the world's origin (drawn half size,
+    below Levant's feet).
+- Now a skinned strip with no bone takes the context's matrix at full weight (its normals renormalised by the first
+  row's length), and needs no palette. Its winding is turned: her wings (material 0x4039, bit 3: culled) lost all 10
+  triangles the GS dump of Wind Bound 1 shows drawn (TEX0 0x200C80019930A420, ALPHA 0x48, TEST 0x51001), and keep
+  the 10 turned. (The static format's sign, read the other way by program A: inferred from this count, not from the
+  microcode.)
+- Checked against PCSX2 (Wind Bound 1, frame 4400 against the dump replayed in the software renderer): yellow body and
+  pale blue wings beside the glow at head height, 22 GS pixels wide (the dump's first frame: 18; she flutters).
+- The same fix draws the element crystals over the hub room's seals (resources 2679..2681: untextured, additive, cyan,
+  orange, green): the water-orb state shows the cyan one, the later f15 state three. The early hub dump
+  (`_20261203183319.gs`) has none, as the story there has none yet. Not seen on the console in those rooms yet.
+- Regressions: throne and wa22 pixel-identical; water-orb (729 pixels) and f15 (3,319) only the crystals.
+
+## The port's picture a level or two brighter than PCSX2's (2026-12-04)
+
+The hub's rooms and the Wind Forest were 3-5% brighter than PCSX2. In the Arena (port `build/scratch/hr/p2`, frame
+3300, beside PCSX2's `px/hr2/pcsx2_008150.png`) the gap is an offset, not a gain: +1.7 levels on average over an
+8 x 8 grid, the same in dark cells (5.0 against 3.5) and bright ones (78.1 against 75.6). Not lighting: the ground
+cover's 765 vertex colours in the forest dump equal the port's, and its CLUT (CT32, CBP 0x2E24) holds exactly the
+port texture's 250 colours. Not a pass the port lacks: the dump's frame 0 has no other full-screen draw than the
+dust's. Two GS roundings the engine's float pipeline does not make:
+
+- Modulate truncates: (T x C) >> 7. The shader's float product, rounded to the nearest byte on write, is half a level
+  above on average. Truncating in the shader: Arena +1.69 to +0.80.
+- Fog. Every fogged vertex in both dumps (15,302 in the forest's frame, 31,112 in the hub's) has F = 255, and FOGCOL
+  is 0; nearly all the models' primitives set PRIM.FGE. The GS's (F x C + (255 - F) x FOGCOL) >> 8 turns C into C - 1
+  at F = 255. The port never turned fog on for these models; `batch.fogged` now follows the material's PRIM.FGE.
+  With the GS formula in the shader as well: Arena +0.80 to -0.19 (cells -0.76..+1.18). PCSX2's hardware renderer
+  does the same, as the capture agrees.
+- Wind Forest frame 4400: red 84.6 to 83.4 (PCSX2 80.5). Most of what is left is the dust image: hundreds of thousands
+  of low-alpha squares blended into it, which the GS truncates at each blend and GL rounds (the offline simulation
+  above: 7% more in float). Fixed-function GL blending cannot floor; left as it is.
+
+Both shader changes are the engine's (`runtime/render/present_gl.cpp`, the modulate and fog lines) and wait on a
+BozoEngine release; the patch is `build/scratch/fo9/engine_gs_rounding.patch`. On the pinned 0.6.0, fog at F = 255
+is `mix(FOGCOL, C, 1.0)`, so turning it on changes almost nothing: regressions throne 4 pixels, wa22 0, water-orb 24,
+f15 157, each by one level.
