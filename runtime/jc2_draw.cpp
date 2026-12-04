@@ -298,16 +298,18 @@ namespace jc2
         // the top to grey-blue in the middle), closed by 0x13DCA0(end), the packet's start at sp+0x22C / sp+0x234.
         // Drawn natively under the frame's 3D. The starry screens' backdrop (the naming screen after a hatch, the newborn
         // Divine Beast's panel: 0x2C2FA0, start in s5, closed from 0x2C359C) is drawn the same way.
+        // So is the Arena's menus' backdrop (the lady's dialogue and test menus: 0x2C1Dxx-0x2C2430, start at sp+0x190, a
+        // strip from (26,8,2) at the top to (102,52,21) at the bottom, under the embers).
         constexpr uint32_t kBufferEnd0 = 0x0013DCA0u;
         void bufferEnd0(uint8_t *ram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t ra = ctx->r[31].uw[0];
             countCaller(0x300u, ra); // the census: buffer 0's packets by the caller that closes them (768)
-            if (ra == 0x002C48A0u || ra == 0x002C4B34u || ra == 0x002C359Cu)
+            if (ra == 0x002C48A0u || ra == 0x002C4B34u || ra == 0x002C359Cu || ra == 0x002C2430u)
             {
                 auto rd = [&](uint32_t a) { uint32_t v; std::memcpy(&v, ram + (a & 0x1FFFFFFu), 4); return v; };
                 const uint32_t start = ra == 0x002C359Cu ? ctx->r[21].uw[0]
-                                                         : rd(ctx->r[29].uw[0] + (ra == 0x002C48A0u ? 0x22Cu : 0x234u));
+                                                         : rd(ctx->r[29].uw[0] + (ra == 0x002C48A0u ? 0x22Cu : ra == 0x002C2430u ? 0x190u : 0x234u));
                 const uint32_t end = ctx->r[4].uw[0];
                 if (end > start && (end - start) / 16u < 4096u)
                 {

@@ -1901,3 +1901,20 @@ The frame reads 21.5/31.5/25.9 (the replay 21.0/31.1/25.3; the map box and a cel
 40.5/39.6/36.9 against 42.3/41.4/38.6 (the ground behind him). Again at frame 4400: Earth 26.1/32.7/20.6 (PCSX2
 26.1/32.7/20.5), Fire 39.6/29.2/17.2 (39.3/28.9/16.9), Wind 80.9/74.5/38.9 (80.5/74.1/38.6), the Arena at 3300
 38.0/28.4/21.0 (38.0/28.3/20.9). The regression states (`build/scratch/reg13` against reg12) move by 0 to 0.17.
+The two cells left: the map box is the disc-and-key sprite (first in the packet committed from 0x249B64, then the dark
+sprite at alpha 0x40 halves it) whose vertex alpha pulses 64-128 over about 130 frames: at the dump's alpha (75; port
+frames 4239 and 4258) the disc reads 32/37/37 against 30/36/35 and the key 53/58/63 against 54/59/64. The cell at the
+top is a field monster walking through the PS2's frame at that moment.
+
+## An Arena battle against PCSX2
+The advancement test (port pad `build/scratch/bt/p5.pad`: the Arena route, Up 20 frames from 3320 to the lady, Cross
+every 60 frames from 3350; PCSX2 `px/bt1.pad` the same from 8170/8200, about 4,900-5,030 frames later as its loads
+run) reaches the lady's menus, round 1 and its first exchanges in both. One difference: the lady's dialogue and the test
+menus sat on black, where the console draws a Gouraud strip over the screen, (26,8,2) at the top to (102,52,21) at the
+bottom, under drifting embers. 0x2C21F8-0x2C2430 writes it as a plain GS packet into buffer 0 (start at sp+0x190,
+closed by 0x13DCA0 from 0x2C2430), as the battle results' and the starry screens' backdrops are: it now goes the same
+native way. Top 28.1/9.0/2.5 against 28.0/9.0/2.4, middle 64.0/30.0/11.4 against 63.9/30.0/11.0, bottom
+99.6/50.8/20.0 against 99.4/50.4/20.0; the embers (two pixels, about 255/190/66) match. In the battle (port 4420,
+PCSX2 9450, the same camera) the frame reads 42.4/34.6/24.8 against 42.7/35.1/25.4, the HUD within 0.9; the arena's
+rings (TEX0 ...019930a420) match the GS dump in all 1,728 vertices to the byte. The characters' boxes are within a
+level, their poses a frame or two apart (position pairing is noise there).
