@@ -1948,3 +1948,15 @@ bytes (y 0x80808010, 0x80808098, 0x80808120 for "     :     :" and the two "Unre
 integer bits of a coordinate, so on the PS2 the (origin + y) x 16 packing drops them and the lines land on their
 rows. The port's drawText now wraps x and y the same way (((v + origin) & 0xFFF) - origin): the save list matches
 PCSX2's (`build/scratch/bt/save_sbs2.png`). The throne room and Water states are unchanged.
+
+## Kikinak & Co. against PCSX2
+The hub menu's Kikinak & Co. (port pads `build/scratch/bt/k6.pad`, `kl.pad`, `kw.pad`, `kb.pad`; PCSX2 `px/k2.pad`,
+`kl.pad`, `kw.pad`, `kb.pad`, its inputs 5,130 frames later): the room within half a level; the front clerk's
+dialogue (Kikinak & Co.'s portraits and boxes) within 2 levels; the left counter's Warehouse choice within 3 (the
+cursor gem at another blink phase). The Warehouse's and the shop's screens stood on black: the game draws their olive
+backdrop as the Arena's menus draw theirs, a plain GS packet in buffer 0 (0x2C2D44, closed from 0x2C2EE8, start at
+sp+0x178: a Gouraud strip, (86,96,44) at the bottom left to (31,35,18) at the top right). Drawn natively now: the
+Warehouse's greeting within 1.8 levels, the Buy list's backdrop to the pixel (with the game's 25% darkening box,
+style 4, once a line is read). Open: on the Buy list the port draws "Items Bag:" and its "/" (text, layer 11) over
+the clerk's speech bubble (picture 0x63d part 42, layer 11, submitted before the text); on the PS2 the bubble covers
+them. Not yet known how the GS orders the two (a PCSX2 GS dump of the screen should tell).
