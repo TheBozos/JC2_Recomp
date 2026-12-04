@@ -1877,3 +1877,27 @@ showed over the mushroom cap left of Levant is Nico, the fairy circling him: the
 the same circle (the dump's frame has Nico at Levant's head, and the replayed dump nothing at the mushroom). Fire Spy 1
 (pad `ff/p.pad`, frame 4400; PCSX2 `px/ff2.pad` with the three Downs 60 frames apart, frame 9960) reads 38.9/28.7/16.9
 against 39.3/28.9/16.9: same models, lighting and Nico. Downs 30 frames apart at the forest picker register only two.
+
+**The Water Forest against PCSX2: two lighting terms (2026-12-04).** Water Visit 1 (pad `build/scratch/ff/pw.pad`,
+frame 4400; PCSX2 `px/fw.pad`, one Down, frame 9960; GS dump `snaps/...20261204160141.gs`) read 20.3/29.5/24.4
+against 21.2/31.3/25.6, darker on the foliage everywhere. The dump replayed in software (21.0/31.1/25.3) agrees with
+PCSX2's hardware renderer, and its fog is the usual one (F 255 on 13,349 of 13,350 fogged vertices, no FOGCOL write).
+Set vertex by vertex against the dump (`JC2_TRACE_VCOL=4400 JC2_TRACE_VTX_TEX=<TEX0 low 40 bits>`, then
+`build/scratch/ff/vtxmatch.py DUMP LOG <TEX0>`: the strips come in the same order and at the same GS positions; the
+record's TEX0 has TFX bit 35 set where the GS's has it clear):
+- **Scaled static parts.** The plants (TEX0 ...059d30aef0, 70 placements of one 84-vertex part) were lit 0.87 to 1.45
+  times the GS's, one factor a placement on the lights' part only. W's last w (forced to 1 for the positions since the
+  Wind Forest's ground cover) is 1 / the placement's scale, as a bone's +0x30.w: program B lights a scaled part as an
+  unscaled one. The normals now take it: all 2,100 vertices match the dump to the byte.
+- **Program A's bone term.** 0x13D870 sends three light matrices to VU[3..14], not two: +0x130 (rows E0..E3) as well.
+  Program A (0x7C-0x90, 0xB7-0xBE) adds E x e, e = the sum over the vertex's bones of weight x max(0, T n), T the bone
+  record's qwords 4-6 (vi12 = XTOP + VU[2].x: the uploaded bones, 8 qwords each; 0xFE reads only qwords 0-3) and n the
+  skinned normal. The Water set has E0 = (0.5, 1, 1) and each bone a T column of length 0.3 to 0.7 (a light beside the
+  path): Levant's sides cyan on the console, grey on the port. Rigid strips (one bone, no weights) count it at weight 1.
+  The program also ends with vf28 = VU[1] (255) halved for textured materials and FTOI0 (truncated): the port rounded
+  x 128. Levant: 2,037 of 3,475 vertices exact, 2,749 within a level (the rest paired with the wrong one of two
+  vertices at one spot; paired in order, none more than a level off).
+The frame reads 21.5/31.5/25.9 (the replay 21.0/31.1/25.3; the map box and a cell at the top transient), Levant's box
+40.5/39.6/36.9 against 42.3/41.4/38.6 (the ground behind him). Again at frame 4400: Earth 26.1/32.7/20.6 (PCSX2
+26.1/32.7/20.5), Fire 39.6/29.2/17.2 (39.3/28.9/16.9), Wind 80.9/74.5/38.9 (80.5/74.1/38.6), the Arena at 3300
+38.0/28.4/21.0 (38.0/28.3/20.9). The regression states (`build/scratch/reg13` against reg12) move by 0 to 0.17.

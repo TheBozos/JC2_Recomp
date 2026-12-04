@@ -728,14 +728,19 @@ namespace jc2
             return m;
         }
 
-        // The light set: colours C0..C2 and ambient C3 (+0xB0), directions L (+0xF0, columns).
+        // The light set: colours C0..C2 and ambient C3 (+0xB0), directions L (+0xF0, columns), and the bones' colours
+        // (+0x130, rows E0..E3): 0x13D870 sends all three to VU[3..14].
         struct Lights
         {
-            Mat colours, directions;
+            Mat colours, directions, boneColours;
         };
 
         // Program A's / B's colour: three directional lights and ambient, times the material colour, as 0x80 = 1.0.
-        uint32_t litColour(const Lights &l, const MaterialView &m, const float n[3], bool unlit)
+        // Program A adds the bones' term e (VU 0x7C-0x90, 0xB7-0xBE): e = sum over the vertex's bones of weight x
+        // max(0, T n), T the bone record's qwords 4-6 (n the skinned normal), times the light set's +0x130 rows. The
+        // Water Forest's set has E0 = (0.5, 1, 1): its cyan on the characters' sides (missing, Levant was a level or
+        // ten darker than on PCSX2).
+        uint32_t litColour(const Lights &l, const MaterialView &m, const float n[3], bool unlit, const float *e = nullptr)
         {
             float col[4];
             if (unlit)
@@ -746,13 +751,21 @@ namespace jc2
                 for (int k = 0; k < 3; ++k)
                     d[k] = std::max(0.0f, l.directions.m[k] * n[0] + l.directions.m[4 + k] * n[1] + l.directions.m[8 + k] * n[2]);
                 for (int c = 0; c < 4; ++c)
+                {
                     col[c] = l.colours.m[c] * d[0] + l.colours.m[4 + c] * d[1] + l.colours.m[8 + c] * d[2] + l.colours.m[12 + c];
+                    if (e)
+                        for (int j = 0; j < 4; ++j)
+                            col[c] += l.boneColours.m[4 * j + c] * e[j];
+                }
             }
             uint32_t rgba = 0;
             for (int c = 0; c < 4; ++c)
             {
                 const float v = std::min(1.0f, std::min(1.0f, col[c]) * m.colour[c]);
-                rgba |= static_cast<uint32_t>(std::clamp(v * 128.0f, 0.0f, 255.0f) + 0.5f) << (8 * c);
+                // vf28 = VU[1] (255), halved for textured materials (0xF-0x10), and FTOI0: truncated, as the GS dump's
+                // vertices have them (Levant: 2,037 of 3,475 exact, the rest one level either way).
+                const float scale = c < 3 && (m.flags & 0x20u) ? 127.5f : 128.0f;
+                rgba |= static_cast<uint32_t>(std::clamp(v * scale, 0.0f, 255.0f)) << (8 * c);
             }
             return rgba;
         }
@@ -831,7 +844,7 @@ namespace jc2
             const Mat view = readMat(ram, camera + 0x130), projection = readMat(ram, camera + 0x170);
             const Mat clipM = readMat(ram, camera + 0x2F0);
             const float windX = rf(ram, camera + 0x380), windY = rf(ram, camera + 0x384);
-            Lights lights{readMat(ram, lightSet + 0xB0), readMat(ram, lightSet + 0xF0)};
+            Lights lights{readMat(ram, lightSet + 0xB0), readMat(ram, lightSet + 0xF0), readMat(ram, lightSet + 0x130)};
             // VU 53.x: bit 0 unlit, bit 3 cull back faces, as the material has them. (Read as "double-sided, the
             // program gets flags ^ 8" until the Room of Life: its round wall, between the camera and the room, is
             // culled on the console; the forest, the Temple and the throne room look the same either way.)
@@ -839,6 +852,7 @@ namespace jc2
             const bool unlit = programFlags & 1u, cull = programFlags & 8u;
 
             Mat world{};
+            float normalScale = 1.0f;
             if (skinned)
                 world.m[0] = world.m[5] = world.m[10] = world.m[15] = 1.0f; // the palettes are in world space
             else
@@ -846,8 +860,13 @@ namespace jc2
                 // The game multiplies W into the camera's matrices with its last row's w forced to 1 (0x1408C0:
                 // vmove.w vf11, vf0). Some placed parts keep another value there: the Wind Forest's ground cover
                 // (resource 2776, part 0x13E4050) has 1.364, 1.667... and, used as it was, 39 of its 43 clumps
-                // were drawn shrunk toward the world's origin, one of them over Levant's legs.
+                // were drawn shrunk toward the world's origin, one of them over Levant's legs. That w is 1 / the part's
+                // scale, for its normals (as a bone's +0x30.w): program B lights a scaled part as an unscaled one. The
+                // Water Forest's plants (scaled 0.7 to 1.15) were lit up to 30% darker or 13% brighter than on PCSX2;
+                // with it, all 2,100 of a plant's vertices in a GS dump match to the byte.
                 world = readMat(ram, g_context + 0x10);
+                if (world.m[15] > 0.0f)
+                    normalScale = world.m[15];
                 world.m[15] = 1.0f;
             }
             const Mat pv = mul(projection, view);
@@ -948,10 +967,12 @@ namespace jc2
             const packs::MeshSection *nrmSection = object->section(packs::fourcc("NRM "));
             const packs::MeshSection *uvSection = object->section(packs::fourcc("UV  "));
             const float *positions = object->positions;
-            Mat slotPos[4], slotNrm[4];
+            Mat slotPos[4], slotNrm[4], slotT[4];
             for (auto &s : slotPos)
                 std::memset(s.m, 0, sizeof s.m);
             for (auto &s : slotNrm)
+                std::memset(s.m, 0, sizeof s.m);
+            for (auto &s : slotT)
                 std::memset(s.m, 0, sizeof s.m);
 
             std::vector<bozo::render::Vertex> strip;
@@ -984,6 +1005,7 @@ namespace jc2
                     {
                         if (bones[k] == 0xFFu)
                         {
+                            std::memset(slotT[k].m, 0, sizeof slotT[k].m);
                             slotPos[k] = readMat(ram, g_context + 0x10);
                             slotPos[k].m[15] = 1.0f;
                             slotNrm[k] = slotPos[k];
@@ -995,6 +1017,7 @@ namespace jc2
                         }
                         const uint32_t b = palette + bones[k] * 0x80u;
                         Mat src = readMat(ram, b);
+                        slotT[k] = readMat(ram, b + 0x40); // qwords 4-6: program A's bone term (VU vi12 + 4)
                         slotPos[k] = src;
                         slotPos[k].m[15] = 1.0f;
                         const float scale = src.m[15];
@@ -1039,7 +1062,17 @@ namespace jc2
                                 nn[c] += w * nk[c];
                         }
                         v.x = out[0], v.y = out[1], v.z = out[2];
-                        v.rgba = litColour(lights, material, nn, unlit);
+                        float e[4] = {0, 0, 0, 0};
+                        for (uint32_t k = 0; k < slots; ++k)
+                        {
+                            const float w = rigid || bones[0] == 0xFFu ? (k == 0 ? 1.0f : 0.0f) : sv.rgba[k] / 255.0f;
+                            if (w == 0.0f)
+                                continue;
+                            const Mat &t = slotT[k];
+                            for (int j = 0; j < 4; ++j)
+                                e[j] += w * std::max(0.0f, t.m[j] * nn[0] + t.m[4 + j] * nn[1] + t.m[8 + j] * nn[2]);
+                        }
+                        v.rgba = litColour(lights, material, nn, unlit, e);
                     }
                     else
                     {
@@ -1047,6 +1080,8 @@ namespace jc2
                         const float n4[4] = {n[0], n[1], n[2], 0.0f};
                         float wn[4];
                         apply(world, n4, wn);
+                        for (int c = 0; c < 3; ++c)
+                            wn[c] *= normalScale;
                         v.rgba = staticColour(lights, material, wn, hasColour ? sv.rgba : nullptr, unlit || !hasNrm);
                     }
                     if (uvSection && (sv.position + 1u) * 8u <= uvSection->size)
@@ -1067,6 +1102,15 @@ namespace jc2
                     screen.push_back(s4[0]);
                     screen.push_back(s4[1]);
                     screen.push_back(s4[3]);
+                    // JC2_TRACE_VCOL=n with JC2_TRACE_VTX_TEX=hex (the record TEX0's low 40 bits): each strip vertex of
+                    // those parts in frame n, at its GS position, with its colour, to set beside a PCSX2 GS dump's
+                    // vertices (build/scratch/ff/vtxmatch.py).
+                    if (static const char *vAt = std::getenv("JC2_TRACE_VCOL"), *vTex = std::getenv("JC2_TRACE_VTX_TEX");
+                        vAt && vTex && g_frames == std::strtoull(vAt, nullptr, 10) && s4[3] > 0 &&
+                        (((batch.tex0 >> 56) == 0x3Du ? r64(ram, uint32_t(batch.tex0) + 0x20) : batch.tex0) & 0xFFFFFFFFFFull) ==
+                            (std::strtoull(vTex, nullptr, 16) & 0xFFFFFFFFFFull))
+                        std::printf("[jc2:vtx] %.2f %.2f %u %u %u\n", s4[0] / s4[3], (s4[1] / s4[3] + 2048.0f) * 0.5f,
+                                    v.rgba & 0xffu, (v.rgba >> 8) & 0xffu, (v.rgba >> 16) & 0xffu);
                 }
                 // Triangles of the strip; the program's back-face test: the winding sign starts at |V29.y| x the
                 // strip's sign and is multiplied by V29.x at each vertex.
@@ -1115,6 +1159,19 @@ namespace jc2
                 ++g_projectedBatches;
             }
             ++g_drawn;
+            // JC2_TRACE_VCOL=n: each part drawn in frame n, with its record's TEX0 and its vertices' mean colour.
+            if (static const char *vcolAt = std::getenv("JC2_TRACE_VCOL"); vcolAt && g_frames == std::strtoull(vcolAt, nullptr, 10))
+            {
+                const auto &b0 = draw.batches[0];
+                double s[3] = {0, 0, 0};
+                for (const auto &v : b0.vertices)
+                    for (int c = 0; c < 3; ++c)
+                        s[c] += (v.rgba >> (8 * c)) & 0xffu;
+                const double n = double(b0.vertices.size());
+                std::printf("[jc2:vcol] tex0 %#llx prim %#llx flags %#x n %zu rgb %.1f %.1f %.1f %s\n",
+                            (unsigned long long)((b0.tex0 >> 56) == 0x3Du ? r64(ram, uint32_t(b0.tex0) + 0x20) : b0.tex0), (unsigned long long)material.prim, material.flags,
+                            b0.vertices.size(), s[0] / n, s[1] / n, s[2] / n, skinned ? "skinned" : "static");
+            }
             // JC2_TRACE_DRAWS=n: every part drawn in the n-th frame since the run started (resource, sub-file offset,
             // material, the area its vertices cover on screen).
             static const uint64_t traceDrawsAt = [] {
