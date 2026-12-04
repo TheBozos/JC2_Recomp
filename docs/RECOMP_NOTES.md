@@ -1972,3 +1972,6 @@ hub menu's buttons). The Lounge (the hub menu's fifth room) reads within a level
 and Levant's ring caught at another phase).
 The Lounge's dialogue (the masked fighter left of the entrance: port `build/scratch/bt/ll.pad`, PCSX2 `px/ll2.pad`,
 5,200 frames later) reads within 1.1 levels a cell on average (5.5 at most: Nico's glow at another phase).
+The hub menu's Save (`build/scratch/bt/sv.pad`, PCSX2 `px/sv.pad`, stopped at the question so PCSX2's card is
+left as it is): "Save Your Game", "Do you want to save?" and Yes/No over the dimmed throne room within 0.74 levels a
+cell on average. Every room of the hub menu has now been checked against PCSX2.
