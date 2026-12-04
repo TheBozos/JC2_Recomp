@@ -1970,3 +1970,5 @@ against PCSX2 (mean cell difference: the field menu 1.09 to 0.70 and 0.76 to 0.5
 regression states move by a few pixels where a box's frame pieces overlap (the place-name label's left edge, the
 hub menu's buttons). The Lounge (the hub menu's fifth room) reads within a level of PCSX2 (the barman's animation
 and Levant's ring caught at another phase).
+The Lounge's dialogue (the masked fighter left of the entrance: port `build/scratch/bt/ll.pad`, PCSX2 `px/ll2.pad`,
+5,200 frames later) reads within 1.1 levels a cell on average (5.5 at most: Nico's glow at another phase).
