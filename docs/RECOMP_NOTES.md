@@ -1933,3 +1933,8 @@ PCSX2's hardware capture, as far from it as PCSX2's software replay (the bar's p
 two pictures sit on different points of the bar's slope, which read as +6 to +10). The rings (...019930a420) match
 all 768 vertices. The throne room and Water states are unchanged; Nico's sparkle in the throne room state follows
 the run's timing (231 pixels move with a slower build, the same with the fog on or off).
+The field menu's other screens, again against PCSX2 (`build/scratch/bt/s1.pad`, `i1.pad`; PCSX2 4,850 frames
+later in input, 30 more on screen): Status (the board, a beast's name, the flattened board), Items (Items carried)
+and Options (Settings, Sound) read within 1-2 levels cell by cell (a sixth of the screen each); the cells off by
+more are the blinking cursor and the cycling gem, caught at another phase, and the port's own Options entries
+(Video, Cheats, Quit Game) below the game's four.
