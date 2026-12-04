@@ -1858,4 +1858,15 @@ pixel as 0.6.0 did. With it on, they are 1.4-1.9 levels darker on average (wa22,
 against PCSX2, the forest's red 83.0. The engine's additive blend in bytes (`setGsAdditiveArithmetic`) stays off: in
 the Throne Room's candle glow (rings out from the core, port 292,317 against PCSX2's `px/fo1/pcsx2_006600.png`) the
 core reads 240/208/163 exact, 231/197/151 with it, 237/205/160 on PCSX2; with the colour arithmetic alone,
-235/202/157, and the outer rings equal PCSX2's. References for the next regressions: `build/scratch/reg10`.
+235/202/157, and the outer rings equal PCSX2's. 
+
+**The dust's alpha blend in bytes (2026-12-04).** The dust image's squares (ALPHA 0x44) round to nearest on the GPU
+at each layer where the GS truncates. The engine's shader blend (a copy of the target per draw) cannot carry them:
+squares of one draw overlap. Instead a bias: the shader sends Cs x As / 128 less 0.499 (premultiplied, not below 0)
+and the blender adds Cd x (1 - As / 128) and rounds once, which is the floor. Simulated over the PS2 frame's squares
+(`build/scratch/fo9/simbias.py`): GS 22.19 red, GPU rounding 23.79, biased 22.20. In BozoEngine 0.7.22 as
+`Renderer::setGsAlphaArithmetic` (PR TheBozos/BozoEngine#230, test native_alpha_arithmetic_gpu); JC2 pins 0.7.22 and
+turns it on in `jc2_main.cpp` (`JC2_GS_ALPHA=0`: exact). The Wind Forest's frame 4400 reads 81.0/74.6/38.8 against
+PCSX2's 80.5/74.1/38.6 (83.0/76.4/40.3 without); Arena -0.21; the regression states move by one level on 814 to
+11,861 pixels. 0.7.21 and 0.7.22 with the switches off draw as 0.7.20. References: `build/scratch/reg12`. (A build
+folder of its own needs `jc2_meshes.pack`, the jc2_meshes_pack target: without it every model is missing.)

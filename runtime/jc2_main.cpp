@@ -235,6 +235,13 @@ static int run(int argc, char **argv)
         const char *e = std::getenv("JC2_GS_ARITHMETIC");
         bozo::render::Renderer::instance().setGsArithmetic(!(e && *e == '0'));
     }
+    // The GS's alpha blend in bytes (Renderer::setGsAlphaArithmetic): (Cs - Cd) x As / 128 + Cd truncated, as the GS
+    // ends each ALPHA 0x44 layer. The Wind Forest's dust image (thousands of faint squares a frame) builds up as on the
+    // console, where rounding each layer to nearest came out 7% brighter (docs/RECOMP_NOTES.md). JC2_GS_ALPHA=0: exact.
+    {
+        const char *e = std::getenv("JC2_GS_ALPHA");
+        bozo::render::Renderer::instance().setGsAlphaArithmetic(!(e && *e == '0'));
+    }
     options.realTime = window;
     options.gameTag = "SLUS-20309";
     bozo::host::FreeHost host(options);
