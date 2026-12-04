@@ -273,11 +273,13 @@ namespace jc2
         struct Quad
         {
             uint32_t layer, serial; // layer: the game's layer x 2 (+1: a box fill, just behind its frame)
+            uint32_t object;        // the drawing call it came from (a picture, a text, a box, a packet)
             bozo::render::Vertex v[6];
             std::shared_ptr<const bozo::render::Texture> texture;
         };
         std::vector<Quad> quads;
         uint32_t serial = 0;
+        uint32_t g_objects = 0, g_object = 0;
 
         // The resource node of a picture id (the list at 0x6C47D4), 0 when not loaded.
         uint32_t resourceNode(const uint8_t *ram, uint32_t id)
@@ -291,6 +293,7 @@ namespace jc2
         // A picture part's quads (the drawer's arguments, from its object or from the port's own UI).
         void pictureQuads(const uint8_t *ram, uint32_t node, const ui::Picture &a)
         {
+            g_object = ++g_objects;
             const uint32_t descriptor = r32(ram, node + 8) + a.part * 0x1Cu;
             const uint32_t first = r32(ram, descriptor), count = r32(ram, descriptor + 4);
             const uint32_t tiles = r32(ram, descriptor + 8), records = r32(ram, descriptor + 0xC);
@@ -348,7 +351,7 @@ namespace jc2
                     std::swap(v0, v1);
                 Quad q;
                 q.layer = a.layer * 2;
-                q.serial = serial++;
+                q.serial = serial++, q.object = g_object;
                 q.texture = std::move(texture);
                 auto vertex = [&](float x, float y, float s, float t) {
                     bozo::render::Vertex p;
@@ -484,6 +487,7 @@ namespace jc2
         // A string's quads (the drawer's arguments, from its text object or from the port's own UI).
         void textQuads(const uint8_t *ram, const ui::Text &a)
         {
+            g_object = ++g_objects;
             const uint32_t slot = a.slot;
             if (slot >= 6)
             {
@@ -563,7 +567,7 @@ namespace jc2
                     const float x0 = kOriginX + x, y0 = kOriginY + y, x1 = x0 + cw - 1, y1 = y0 + ch - 1;
                     Quad q;
                     q.layer = layer * 2;
-                    q.serial = serial++;
+                    q.serial = serial++, q.object = g_object;
                     q.texture = std::move(texture);
                     auto vtx = [&](float px, float py, float s, float t) {
                         bozo::render::Vertex p;
@@ -661,6 +665,7 @@ namespace jc2
         // A box fill's quad (the drawer's arguments, from its box object or from the port's own UI).
         void boxQuads(const uint8_t *ram, const ui::Box &a)
         {
+            g_object = ++g_objects;
             const uint32_t style = kBoxStyles + a.style * 0xB4u;
             const int32_t l = static_cast<int32_t>(r32(ram, style + 0xA4)), t = static_cast<int32_t>(r32(ram, style + 0xA8)),
                           r = static_cast<int32_t>(r32(ram, style + 0xAC)), b = static_cast<int32_t>(r32(ram, style + 0xB0));
@@ -693,7 +698,7 @@ namespace jc2
                        br = vtx(x1, y1, a.colours[3]);
             Quad q;
             q.layer = a.layer * 2 + 1;
-            q.serial = serial++;
+            q.serial = serial++, q.object = g_object;
             q.v[0] = tl, q.v[1] = tr, q.v[2] = bl, q.v[3] = tr, q.v[4] = br, q.v[5] = bl;
             quads.push_back(std::move(q));
         }
@@ -872,12 +877,16 @@ namespace jc2
         }
     }
 
-    // The frame's pictures to the renderer: far layers first (a larger layer is farther), then in submission order.
+    // The frame's pictures to the renderer: far layers first (a larger layer is farther). Within a layer the game
+    // puts each drawing call's packet at the head of the layer's list, so the GS draws the last call first, each call's
+    // own primitives in order (a PCSX2 dump of the shop's Buy list: the "Items Bag:" label, submitted after the
+    // clerk's speech bubble on layer 11, goes to the GS before it and is covered, at the same Z 0xF42450; layer 29's
+    // panels likewise, the last submitted first). The GS's Z is 0xF42400 + 4 x (31 - layer), ZTST GEQUAL.
     void flush2D()
     {
         ++g_textFrame;
         std::stable_sort(quads.begin(), quads.end(), [](const Quad &a, const Quad &b) {
-            return std::tie(b.layer, a.serial) < std::tie(a.layer, b.serial);
+            return std::tie(b.layer, b.object, a.serial) < std::tie(a.layer, a.object, b.serial);
         });
         bozo::render::Material material;
         material.blend = bozo::render::Material::Blend::Alpha;
@@ -893,7 +902,7 @@ namespace jc2
             bozo::render::Renderer::instance().drawOverlay(material, q.v, 6, q.texture);
         }
         quads.clear();
-        serial = 0;
+        serial = 0, g_objects = 0;
     }
 
     // ---- GS packets drawn as they are: the forest map ----
@@ -908,6 +917,7 @@ namespace jc2
     // battle results' backdrop).
     void gifPacket2D(const uint8_t *ram, uint32_t at, uint32_t qwords, uint32_t layer, std::vector<bozo::render::Vertex> *behind)
     {
+        g_object = ++g_objects;
         struct V
         {
             float x, y, u, v;
@@ -976,7 +986,7 @@ namespace jc2
             {
                 Quad out;
                 out.layer = layer * 2;
-                out.serial = serial++;
+                out.serial = serial++, out.object = g_object;
                 out.texture = tex;
                 out.v[0] = vertex(poly[0]), out.v[1] = vertex(poly[i]), out.v[2] = vertex(poly[i + 1]);
                 out.v[3] = out.v[4] = out.v[5] = out.v[0]; // no second triangle
@@ -1178,7 +1188,7 @@ namespace jc2
     {
         pictures.clear();
         quads.clear();
-        serial = 0;
+        serial = 0, g_objects = 0;
     }
 
     std::shared_ptr<const bozo::render::Texture> decodeTim2Picture(const uint8_t *header, uint32_t palette, uint64_t key)

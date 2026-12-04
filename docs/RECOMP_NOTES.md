@@ -1960,3 +1960,13 @@ Warehouse's greeting within 1.8 levels, the Buy list's backdrop to the pixel (wi
 style 4, once a line is read). Open: on the Buy list the port draws "Items Bag:" and its "/" (text, layer 11) over
 the clerk's speech bubble (picture 0x63d part 42, layer 11, submitted before the text); on the PS2 the bubble covers
 them. Not yet known how the GS orders the two (a PCSX2 GS dump of the screen should tell).
+Solved since: a PCSX2 GS dump of the Buy list (`build/scratch/px/kbd`, dump at 8650) gives the game's 2D its Z,
+0xF42400 + 4 x (31 - layer) (layer 29's frames 0xF42408, their fills one less; layer 11 0xF42450), ZTST GEQUAL, and
+its order: within a layer the GS gets the last drawing call first (the "Items Bag:" glyphs, left to right, then the
+speech bubble submitted before them; layer 29's panels, the last submitted first). The game links each call's packet
+at the head of its layer's list. The port's 2D now sorts a layer's quads by call, last call first, each call's own
+in order: the Buy list matches PCSX2 within 1.5 levels everywhere. The field menu's screens score as before or better
+against PCSX2 (mean cell difference: the field menu 1.09 to 0.70 and 0.76 to 0.59 on two frames, the rest the same); the
+regression states move by a few pixels where a box's frame pieces overlap (the place-name label's left edge, the
+hub menu's buttons). The Lounge (the hub menu's fifth room) reads within a level of PCSX2 (the barman's animation
+and Levant's ring caught at another phase).
