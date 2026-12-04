@@ -37,7 +37,7 @@ effects are still being ported, one draw family at a time. It builds and runs on
 | Main ELF recompiled offline from the player's disc at build time | ✅ |
 | Code overlays: the 1,383 CodeWarrior modules loaded at run time, each compiled as an image of its own | ✅ |
 | Sound driver (the game's own IOP modules) compiled offline to native C++ over host services | ✅ |
-| Movies (START skips them, as on a PS2), title screen, main menu | ✅ |
+| Movies (START skips them, as on a PS2), title screen, main menu, the save list; the boot, the title and the save list checked against PCSX2 | ✅ |
 | New game: opening movie, first scenes and dialogue, the Jade Throne Room, the forests; the training forests, the first hatching and the naming screen checked against PS2 footage; the hub's rooms (candle flames, the Room of Life's orbs), the Arena's lesson, the Wind Forest's ground cover and Nico (the fairy at Levant's side, missing until now) checked against PCSX2 | ✅ |
 | Battles drawn (stage, monsters, effects; Burn Hit and the results screen's backdrop checked against PS2 footage; the Arena's advancement test, its menus' backdrop and the arena's rings checked against PCSX2) | ✅ |
 | HUD: the battle's formation panels, SHIELD gauges and portraits; the forest map (Options' Auto-map); the speakers' portraits beside the dialogue boxes, checked against PS2 footage | ✅ |

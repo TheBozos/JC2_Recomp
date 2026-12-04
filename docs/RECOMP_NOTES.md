@@ -1938,3 +1938,13 @@ later in input, 30 more on screen): Status (the board, a beast's name, the flatt
 and Options (Settings, Sound) read within 1-2 levels cell by cell (a sixth of the screen each); the cells off by
 more are the blinking cursor and the cycling gem, caught at another phase, and the port's own Options entries
 (Video, Cheats, Quit Game) below the game's four.
+
+## The boot, the title and the save list against PCSX2
+From a cold boot (port `build/scratch/bt/t1`, `t2`; PCSX2 `px/t1`, `px/t2`; the title's START at port frame 700,
+PCSX2 1750: the port boots faster, so a pad script's START also skips its intro text earlier) the logos, the intro
+text and the title read within about a level. The save list (Continue) lacked the empty slots' "Unregistered" and
+the play time's ':' separators. The game hands its text drawer (0x1636E0) these lines with 0x808080 in y's high
+bytes (y 0x80808010, 0x80808098, 0x80808120 for "     :     :" and the two "Unregistered"); the GS keeps only 12
+integer bits of a coordinate, so on the PS2 the (origin + y) x 16 packing drops them and the lines land on their
+rows. The port's drawText now wraps x and y the same way (((v + origin) & 0xFFF) - origin): the save list matches
+PCSX2's (`build/scratch/bt/save_sbs2.png`). The throne room and Water states are unchanged.

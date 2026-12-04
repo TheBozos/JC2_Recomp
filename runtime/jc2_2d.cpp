@@ -598,6 +598,10 @@ namespace jc2
             }
             a.slot = r32(ram, text + 0x40);
             a.x = int32_t(r32(ram, text + 0x44)), a.y = int32_t(r32(ram, text + 0x48));
+            // The GS keeps 12 integer bits of a coordinate (16 with the 4 fraction bits): the game's (origin + x) x 16
+            // drops the rest. The save list's lines come with 0x808080 in their y's high bytes (y 0x80808010 for the
+            // first "Unregistered") and land on their rows on the PS2 all the same: wrap the same way.
+            a.x = ((a.x + 1728) & 0xFFF) - 1728, a.y = ((a.y + 1824) & 0xFFF) - 1824;
             a.layer = r32(ram, text + 0x4C), a.alpha = r32(ram, text + 0x50), a.colour = r32(ram, text + 0x54);
             a.align = r32(ram, text + 0x58), a.extra = int32_t(r32(ram, text + 0x5C));
             if (static const bool tracePictures = std::getenv("JC2_TRACE_PICTURES") != nullptr; tracePictures)
