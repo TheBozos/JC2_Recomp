@@ -45,6 +45,7 @@ effects are still being ported, one draw family at a time. It builds and runs on
 | Story: the Forest of Darkness's four dark dungeons (crystals, gates, bosses), to chapter 25 | ✅ |
 | Story: Lilith's Lair, the last battles and the ending credits | ✅ |
 | Sound streams (voice lines, cut-scene audio) ending through the SPU2 interrupt, as on a PS2 | ✅ |
+| Colours computed as the PS2's graphics chip computes them (texture x colour and the models' fog rounded down, BozoEngine's GS arithmetic): the hub's rooms within a fifth of a level of PCSX2, where they were 1.7 levels brighter | ✅ |
 | Animated IPU textures decoded natively (D001's water) | ✅ |
 | Forest and town effects (VU1 program D: water, rain, spores, fireflies, dust, motes, Nico's glow and trail; program E: the Fire Forest's heat haze; the Wind Forest's drifting dust (puffs into a texture page, squares into an image of their own laid over the frame), checked against PCSX2; the forest arrival's light pillar, checked against PS2 footage) | 🔧 |
 | Debug teleport (`--scene`, `--warp`), battle launcher (`--battle`, `--battle-group`), story state (`--chapter`, `--subarea`...), `--win-battles` | ✅ |

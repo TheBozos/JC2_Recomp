@@ -5,6 +5,7 @@
 #include "bozo/host/free_host.h"
 #include "bozo/libs/libraries.h"
 #include "bozo/port.h"
+#include "bozo/render/renderer.h"
 #include "jc2_functions.h"
 #include "jc2_menu.h"
 #include <array>
@@ -225,6 +226,15 @@ static int run(int argc, char **argv)
     else if (window)
         jc2::setWidescreenSource(nullptr, bozo::app::setPictureAspect);
 #endif
+    // The GS's colour arithmetic (Renderer::setGsArithmetic): texel x colour / 128 and the fog's / 256 truncated, as the
+    // GS computes them (the models fog with F = 255, which takes a level off). Exact, the Arena read 1.7 levels brighter
+    // than PCSX2; truncated, 0.2 darker. The additive blend stays exact (setGsAdditiveArithmetic off): truncated a layer
+    // at a time, the Throne Room's candle glows came out 5-10 levels dimmer than PCSX2's (docs/RECOMP_NOTES.md).
+    // JC2_GS_ARITHMETIC=0: exact.
+    {
+        const char *e = std::getenv("JC2_GS_ARITHMETIC");
+        bozo::render::Renderer::instance().setGsArithmetic(!(e && *e == '0'));
+    }
     options.realTime = window;
     options.gameTag = "SLUS-20309";
     bozo::host::FreeHost host(options);

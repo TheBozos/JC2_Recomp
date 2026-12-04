@@ -1847,11 +1847,15 @@ dust's. Two GS roundings the engine's float pipeline does not make:
   at F = 255. The port never turned fog on for these models; `batch.fogged` now follows the material's PRIM.FGE.
   With the GS formula in the shader as well: Arena +0.80 to -0.19 (cells -0.76..+1.18). PCSX2's hardware renderer
   does the same, as the capture agrees.
-- Wind Forest frame 4400: red 84.6 to 83.4 (PCSX2 80.5). Most of what is left is the dust image: hundreds of thousands
-  of low-alpha squares blended into it, which the GS truncates at each blend and GL rounds (the offline simulation
-  above: 7% more in float). Fixed-function GL blending cannot floor; left as it is.
+- Wind Forest frame 4400: red 84.8 to 83.0 (PCSX2 80.5). Most of what is left is the dust image: hundreds of thousands
+  of low-alpha squares (ALPHA 0x44) blended into it, which the GS truncates at each blend and the GPU rounds (the
+  offline simulation above: 7% more in float). Not covered by the engine's GS arithmetic; left as it is.
 
-Both shader changes are the engine's (`runtime/render/present_gl.cpp`, the modulate and fog lines) and wait on a
-BozoEngine release; the patch is `build/scratch/fo9/engine_gs_rounding.patch`. On the pinned 0.6.0, fog at F = 255
-is `mix(FOGCOL, C, 1.0)`, so turning it on changes almost nothing: regressions throne 4 pixels, wa22 0, water-orb 24,
-f15 157, each by one level.
+**On BozoEngine 0.7.20 (2026-12-04).** The engine has had both roundings since 0.7.0, behind
+`Renderer::setGsArithmetic` (a port's choice, off by default). JC2 moved from the 0.6.0 pin to 0.7.20 and turns it on
+in `jc2_main.cpp` (`JC2_GS_ARITHMETIC=0`: exact). With it off, 0.7.20 draws the four regression states pixel for
+pixel as 0.6.0 did. With it on, they are 1.4-1.9 levels darker on average (wa22, a 2D screen, unchanged); Arena -0.17
+against PCSX2, the forest's red 83.0. The engine's additive blend in bytes (`setGsAdditiveArithmetic`) stays off: in
+the Throne Room's candle glow (rings out from the core, port 292,317 against PCSX2's `px/fo1/pcsx2_006600.png`) the
+core reads 240/208/163 exact, 231/197/151 with it, 237/205/160 on PCSX2; with the colour arithmetic alone,
+235/202/157, and the outer rings equal PCSX2's. References for the next regressions: `build/scratch/reg10`.
