@@ -1918,3 +1918,18 @@ native way. Top 28.1/9.0/2.5 against 28.0/9.0/2.4, middle 64.0/30.0/11.4 against
 PCSX2 9450, the same camera) the frame reads 42.4/34.6/24.8 against 42.7/35.1/25.4, the HUD within 0.9; the arena's
 rings (TEX0 ...019930a420) match the GS dump in all 1,728 vertices to the byte. The characters' boxes are within a
 level, their poses a frame or two apart (position pairing is noise there).
+
+## The field menu and the formation screen against PCSX2: the fog
+Triangle in the hub (port pad `build/scratch/bt/m1.pad`, PCSX2 `px/m1.pad`, about 4,880 frames apart) opens the field
+menu and Formation the formation screen. The menu matches (the cursor and the arrows blink at another phase). The
+formation board's lines read 3 levels high over the board, 10 on the centre cross. They are the additive layer (TEX0
+...05dd30a420, a PSMT8 texture, ALPHA 0x48, PRIM 0x07c with FGE): its vertex colours matched the dump, its F did not.
+Both VU programs send F = min(255, vf31.w x (vf31.z - w)) (SUBw.z, MULz.w, MINIi with I = 255; FTOI4 truncates),
+vf31 = VU[29] = the camera's +0x380 (winding, 1, 1000, 0.51): 255 nearer than w = 500, which is why the forests' and
+the hub's dumps had F = 255 on every vertex. The board sits at w 510-540: F 235-255. The port now sets each vertex's
+F so (`[jc2:vtx]` prints it): the cross's 12 vertices and 22 of 25 others match the dump exactly, the rest within one.
+The board's middle now reads within 1.4 (+3 before); summed across the cross's bar the glow is 0.97-1.04 of
+PCSX2's hardware capture, as far from it as PCSX2's software replay (the bar's peak 230 against 225; at one row the
+two pictures sit on different points of the bar's slope, which read as +6 to +10). The rings (...019930a420) match
+all 768 vertices. The throne room and Water states are unchanged; Nico's sparkle in the throne room state follows
+the run's timing (231 pixels move with a slower build, the same with the fog on or off).

@@ -844,6 +844,10 @@ namespace jc2
             const Mat view = readMat(ram, camera + 0x130), projection = readMat(ram, camera + 0x170);
             const Mat clipM = readMat(ram, camera + 0x2F0);
             const float windX = rf(ram, camera + 0x380), windY = rf(ram, camera + 0x384);
+            // The fog: both programs send F = min(255, +0x38C x (+0x388 - w)) (vf31 = VU[29], SUBw.z then MULz.w, MINIi
+            // with I = 255), truncated by FTOI4. 1000 and 0.51: F stays 255 nearer than w = 500 (the forests, the hub) and
+            // falls below it further back (the formation screen's board, w 510-540: F 235-255).
+            const float fogStart = rf(ram, camera + 0x388), fogScale = rf(ram, camera + 0x38C);
             Lights lights{readMat(ram, lightSet + 0xB0), readMat(ram, lightSet + 0xF0), readMat(ram, lightSet + 0x130)};
             // VU 53.x: bit 0 unlit, bit 3 cull back faces, as the material has them. (Read as "double-sided, the
             // program gets flags ^ 8" until the Room of Life: its round wall, between the camera and the room, is
@@ -900,8 +904,8 @@ namespace jc2
                 batch.setsTex0 = true;
             }
             batch.blended = (material.prim & 0x40u) != 0;
-            // PRIM.FGE: the game fogs its models with F = 255 and FOGCOL 0 (every fogged vertex in two PCSX2 GS dumps),
-            // which the GS's (F * C + (255 - F) * FOGCOL) >> 8 makes one level darker, not unchanged.
+            // PRIM.FGE: the game fogs its models toward FOGCOL 0, F per vertex from w (below: 255 nearer than w = 500,
+            // so in the forests and the hub); the GS's (F * C + (255 - F) * FOGCOL) >> 8 makes F = 255 one level darker.
             batch.fogged = (material.prim & 0x20u) != 0;
             batch.setsAlpha = batch.setsTest = true;
             batch.setsZbuf = true; // the models write depth (ZBUF.ZMSK off): the submitter keeps the last batch's otherwise
@@ -1095,6 +1099,7 @@ namespace jc2
                     float s4[4];
                     const float o4[4] = {v.x, v.y, v.z, 1.0f};
                     apply(screenM, o4, s4);
+                    strip.back().fog = std::floor(std::clamp(fogScale * (fogStart - s4[3]), 0.0f, 255.0f)) / 255.0f;
                     float c4[4];
                     apply(clipObject, o4, c4);
                     const float cw = std::fabs(c4[3]);
@@ -1103,14 +1108,15 @@ namespace jc2
                     screen.push_back(s4[1]);
                     screen.push_back(s4[3]);
                     // JC2_TRACE_VCOL=n with JC2_TRACE_VTX_TEX=hex (the record TEX0's low 40 bits): each strip vertex of
-                    // those parts in frame n, at its GS position, with its colour, to set beside a PCSX2 GS dump's
+                    // those parts in frame n, at its GS position, with its colour and fog F, to set beside a PCSX2 GS dump's
                     // vertices (build/scratch/ff/vtxmatch.py).
                     if (static const char *vAt = std::getenv("JC2_TRACE_VCOL"), *vTex = std::getenv("JC2_TRACE_VTX_TEX");
                         vAt && vTex && g_frames == std::strtoull(vAt, nullptr, 10) && s4[3] > 0 &&
                         (((batch.tex0 >> 56) == 0x3Du ? r64(ram, uint32_t(batch.tex0) + 0x20) : batch.tex0) & 0xFFFFFFFFFFull) ==
                             (std::strtoull(vTex, nullptr, 16) & 0xFFFFFFFFFFull))
-                        std::printf("[jc2:vtx] %.2f %.2f %u %u %u\n", s4[0] / s4[3], (s4[1] / s4[3] + 2048.0f) * 0.5f,
-                                    v.rgba & 0xffu, (v.rgba >> 8) & 0xffu, (v.rgba >> 16) & 0xffu);
+                        std::printf("[jc2:vtx] %.2f %.2f %u %u %u %d\n", s4[0] / s4[3], (s4[1] / s4[3] + 2048.0f) * 0.5f,
+                                    v.rgba & 0xffu, (v.rgba >> 8) & 0xffu, (v.rgba >> 16) & 0xffu,
+                                    int(std::lround(strip.back().fog * 255.0f)));
                 }
                 // Triangles of the strip; the program's back-face test: the winding sign starts at |V29.y| x the
                 // strip's sign and is multiplied by V29.x at each vertex.
