@@ -2046,3 +2046,34 @@ against PCSX2 went from 6.49, 7.24, 7.65, 4.37 to 6.14, 6.76, 6.89, 4.13 (frames
 regression states change by about 50 pixels each: a light seam along a pillar's edge in the hub is gone, the same
 wrap. The rest of the new game (frames 8100 to 19400) matches PCSX2 at about 2, but where the dialogue's presses
 fall differently.
+
+## The battle's entry swirl
+An encounter in a forest starts with a swirl: the field's last picture blurs outward, turns round, brightens to
+yellow and fades to black over 120 frames, then the battle's intro. The port showed black from the encounter to the
+intro. The swirl is overlay code (0x4B4420, run by 0x1A21B0 while 0x4B4410 says it is on; started by 0x4B42C0,
+stopped by 0x4B4350). Each frame it appends one A+D packet to list 1 (committed from 0x4B7E30, called through list 5)
+that works on three 640 x 224 GS buffers: the display buffers (FBP 0 and 0x46) and a third (FBP 0x8C). A local copy
+(BITBLTBUF, TRXDIR 2) puts a buffer at TBP 0x2520; a sprite lays it back at 0x76 / 0x80 without blending; a 16-point
+fan adds it again slightly enlarged (Cs + Cd, colour 0x0A): the third buffer blurs outward. Then this frame's display
+buffer gets the same sprite of itself and a fan of the third buffer turned and scaled (Cs + Cd, 0x28 at the centre,
+0x60 at the corners), and a black fan darkens it (Cd x As, alpha from 0x7F down). Its counter (a float at gp - 0x6A14)
+drives the turn and the fade (t = counter / 120); past 120 it draws black. The first two frames only copy: display 0
+to the third buffer, the third to display 0x46.
+The port reads that packet (jc2_meshes.cpp, swirlPacket) and gives each GS buffer an auxiliary image (9 and up) that
+keeps its pixels between frames. A new buffer starts as the last picture shown (Material::kPreviousFrame). The copies
+and passes become image draws; the display buffer is copied to the frame at its end. Each buffer's first write in a
+frame is a whole copy, as the engine clears an image at its first draw of a frame. Two details made it match: the
+GS's pixel centres are at whole coordinates (the game's sprites span -0.5 to 639.5), so the passes move half a pixel
+(else the picture drifts up and left and black edges grow); and shapes drawn to the buffer's edge stay at the edge
+(else a lit line stays round the picture as it darkens). JC2_BATTLE_SWIRL=0 turns it off.
+The swirl ran 33 frames and was cut while bright: the battle's step 0x1A05E0 stops it once the battle has loaded,
+which on the PS2 takes longer than the swirl, here a few frames. That step now waits while the swirl is on and its
+counter at most 120, running the swirl's frame instead (jc2_draw.cpp, battleSwirlStop; it checks the overlay's code:
+the stop's call at 0x1A05F4 and the swirl's first instruction). JC2_SWIRL_WAIT=0: the game's own timing.
+Against PCSX2 (forest state bt/ps/f3700.state, pad bt/fb12/pad; PCSX2 px/fb1.pad, captures px/fb2): port frame 3944
+is PCSX2's 9380 through the whole swirl and to the battle's first frame. The swirl scores 6.0 to 7.3 while bright
+(the feedback magnifies small differences; the pictures look alike), then 5.3 down to 0.0 as it fades. The battle
+then matches at about 1.5 where the presses fall alike. Left: on the PS2 the HUD's tool icon (bottom left) is swept
+into the swirl, as the game drew it into the same buffer; the port's 2D is drawn over the frame, not in it, so the
+previous picture the swirl starts from has no icon. The intro's camera runs about 25 frames ahead of PCSX2's
+(PCSX2 still loading the battle's data?). The regression states are unchanged (reg36 = reg35).

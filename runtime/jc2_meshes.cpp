@@ -3641,6 +3641,272 @@ namespace jc2
             g_haze.clear();
         }
 
+        // ---- The battle's entry swirl: frame-buffer feedback (overlay 0x4B7xxx, packets committed to list 1 from 0x4B7E30) ----
+        // When an encounter starts the field stops drawing; each frame one A+D packet works on three 640 x 224 GS buffers:
+        // the two display buffers (FBP 0 and 0x46) and a third (FBP 0x8C) that carries the swirl. A local copy (BITBLTBUF,
+        // TRXDIR 2) takes a buffer to TBP 0x2520, a sprite lays it back at 0x76 / 0x80 (no blend), then a 16-point fan adds
+        // it again slightly enlarged (Cs + Cd, colour 0x0A): the third buffer blurs outward. The same is done to this
+        // frame's display buffer, but its fan is the third buffer turned and scaled (Cs + Cd, 0x28 at the centre, 0x60 at
+        // the corners, rising frame by frame: the picture brightens to yellow), and a black fan darkens it (Cd x As).
+        // The first two frames only copy (display 0 to the third, the third to display 0x46).
+        // Here each GS buffer is an auxiliary image that keeps its pixels between frames (each is first written by a whole
+        // copy in a frame, as the engine clears an image at its first draw of a frame), started from the last picture shown.
+        constexpr uint8_t kSwirlFirstImage = 9; // images 9..15
+        struct SwirlBuffer
+        {
+            uint32_t bp;
+            uint8_t image;
+        };
+        struct SwirlState
+        {
+            std::vector<SwirlBuffer> buffers;
+            std::vector<HazeDraw> draws;
+            uint32_t displayBp = 0;
+            bool active = false, thisFrame = false;
+        } g_swirl;
+        const bool swirlOff = [] {
+            const char *v = std::getenv("JC2_BATTLE_SWIRL");
+            return v && v[0] == '0';
+        }();
+
+        // GS buffer pixels (640 x 224, the field) to the screen's: widescreen stretches the buffer over the wider picture,
+        // as the images span the whole picture.
+        bozo::render::Vertex swirlVertex(float x, float y, float u, float v, uint32_t rgba)
+        {
+            const float half = widescreen() ? 320.0f * 4.0f / 3.0f : 320.0f;
+            bozo::render::Vertex o;
+            o.x = 2048.0f + (x - 320.0f) * half / 320.0f;
+            o.y = 1824.0f + y * 2.0f;
+            o.z = 0;
+            o.u = u, o.v = v;
+            o.rgba = rgba;
+            return o;
+        }
+        void swirlDraw(const bozo::render::Material &m, std::vector<bozo::render::Vertex> vertices)
+        {
+            g_swirl.draws.push_back({m, std::move(vertices)});
+        }
+        // A whole-picture copy of source (an image, or the previous picture) into target (an image, or 0 the frame).
+        void swirlCopy(uint8_t source, uint8_t target)
+        {
+            bozo::render::Material m;
+            m.target = target;
+            m.fromFrame = 1, m.source = source;
+            m.frameWidth = 640, m.frameHeight = 224;
+            m.blend = bozo::render::Material::Blend::Opaque;
+            m.depthTest = false, m.depthWrite = false;
+            m.clampU = m.clampV = true;
+            const uint32_t white = 0x80808080u;
+            const auto a = swirlVertex(0, 0, 0, 0, white), b = swirlVertex(640, 0, 1, 0, white),
+                       c = swirlVertex(0, 224, 0, 1, white), d = swirlVertex(640, 224, 1, 1, white);
+            swirlDraw(m, {a, b, c, b, d, c});
+        }
+        // The image holding GS buffer bp (a block address, FBP x 32); a new one starts as the last picture shown.
+        uint8_t swirlImage(uint32_t bp, bool overwritten)
+        {
+            for (const SwirlBuffer &b : g_swirl.buffers)
+                if (b.bp == bp)
+                    return b.image;
+            if (g_swirl.buffers.size() >= 7u)
+                return 0;
+            const uint8_t image = uint8_t(kSwirlFirstImage + g_swirl.buffers.size());
+            g_swirl.buffers.push_back({bp, image});
+            if (!overwritten)
+                swirlCopy(bozo::render::Material::kPreviousFrame, image);
+            return image;
+        }
+
+        struct SwirlGs
+        {
+            uint32_t prim = 0, rgba = 0x80808080u, fbp = 0;
+            float u = 0, v = 0, offsetX = 1728, offsetY = 1936;
+            uint64_t tex0 = 0, tex1 = 0, alpha = 0x44, test = 0, bitblt = 0;
+            struct Point
+            {
+                float x, y, u, v;
+                uint32_t rgba;
+            };
+            std::vector<Point> queue;
+
+            void write(uint32_t reg, uint64_t d)
+            {
+                switch (reg)
+                {
+                case 0x00: prim = uint32_t(d & 0x7FF), queue.clear(); break;
+                case 0x01: rgba = uint32_t(d); break;
+                case 0x03: u = float(d & 0x3FFF) / 16.0f, v = float((d >> 16) & 0x3FFF) / 16.0f; break;
+                case 0x05: vertex(float(d & 0xFFFF) / 16.0f, float((d >> 16) & 0xFFFF) / 16.0f, true); break;
+                case 0x0D: vertex(float(d & 0xFFFF) / 16.0f, float((d >> 16) & 0xFFFF) / 16.0f, false); break;
+                case 0x06: tex0 = d; break;
+                case 0x14: tex1 = d; break;
+                case 0x18: offsetX = float(d & 0xFFFF) / 16.0f, offsetY = float((d >> 32) & 0xFFFF) / 16.0f; break;
+                case 0x42: alpha = d; break;
+                case 0x47: test = d; break;
+                case 0x4C: fbp = uint32_t(d & 0x1FF); break;
+                case 0x50: bitblt = d; break;
+                case 0x53: // TRXDIR 2: a copy within GS memory, the whole buffer (TRXREG 640 x 224 here)
+                    if ((d & 3u) == 2u)
+                    {
+                        const uint32_t sbp = uint32_t(bitblt & 0x3FFF), dbp = uint32_t((bitblt >> 32) & 0x3FFF);
+                        const uint8_t from = swirlImage(sbp, false), to = swirlImage(dbp, true);
+                        if (from && to)
+                            swirlCopy(from, to);
+                    }
+                    break;
+                default: break;
+                }
+            }
+            void vertex(float x, float y, bool kick)
+            {
+                // The GS's pixel centres are at whole coordinates (the game's sprites span -0.5 .. 639.5), the PC's at
+                // halves: + 0.5, or each pass would move the picture half a pixel up and left.
+                // A shape drawn to the buffer's edge (the darkening fan, 0 .. 640) covers the edge's pixels on the GS: kept
+                // at the edge, not half a pixel in (a lit line round the picture as it darkens).
+                auto edge = [](float p, float size) { return p > 0.0f && p <= 0.5f ? 0.0f : p >= size && p <= size + 0.5f ? size : p; };
+                queue.push_back({edge(x - offsetX + 0.5f, 640.0f), edge(y - offsetY + 0.5f, 224.0f), u, v, rgba});
+                const uint32_t type = prim & 7u;
+                if (type == 6)
+                {
+                    if (queue.size() == 2)
+                    {
+                        if (kick)
+                        {
+                            const Point &a = queue[0], &b = queue[1];
+                            const Point p0{a.x, a.y, a.u, a.v, b.rgba}, p1{b.x, a.y, b.u, a.v, b.rgba},
+                                        p2{a.x, b.y, a.u, b.v, b.rgba}, p3{b.x, b.y, b.u, b.v, b.rgba};
+                            triangle(p0, p1, p2), triangle(p1, p3, p2);
+                        }
+                        queue.clear();
+                    }
+                }
+                else if (type == 4 || type == 5)
+                {
+                    if (queue.size() > 3)
+                        queue.erase(queue.begin() + (type == 5 ? 1 : 0));
+                    if (queue.size() == 3 && kick)
+                        triangle(queue[0], queue[1], queue[2]);
+                }
+                else if (type == 3)
+                {
+                    if (queue.size() == 3)
+                    {
+                        if (kick)
+                            triangle(queue[0], queue[1], queue[2]);
+                        queue.clear();
+                    }
+                }
+                else
+                    queue.clear();
+            }
+            void triangle(const Point &a, const Point &b, const Point &c)
+            {
+                uint8_t mask = 0xF;
+                if ((test & 1u) && ((test >> 1) & 7u) == 0)
+                {
+                    const uint32_t afail = uint32_t((test >> 12) & 3u);
+                    if (afail == 0 || afail == 2)
+                        return;
+                    mask = afail == 3 ? 0x7 : 0xF;
+                }
+                const uint8_t target = swirlImage(fbp * 32u, false);
+                if (!target)
+                    return;
+                g_swirl.displayBp = fbp * 32u;
+                bozo::render::Material m;
+                m.target = target;
+                m.depthTest = false, m.depthWrite = false;
+                m.colourMask = mask;
+                m.textured = (prim >> 4) & 1u;
+                if (m.textured)
+                {
+                    const uint8_t source = swirlImage(uint32_t(tex0 & 0x3FFF), false);
+                    if (!source)
+                        return;
+                    m.fromFrame = 1, m.source = source;
+                    m.frameWidth = 640, m.frameHeight = 224;
+                    m.textureAlpha = (tex0 >> 34) & 1u;
+                    m.nearest = !(tex1 & 0x20u);
+                    m.clampU = m.clampV = true;
+                }
+                else
+                    m.directColour = true;
+                if ((prim >> 6) & 1u)
+                {
+                    m.gsBlend = true;
+                    m.blendA = uint8_t(alpha & 3u), m.blendB = uint8_t((alpha >> 2) & 3u);
+                    m.blendC = uint8_t((alpha >> 4) & 3u), m.blendD = uint8_t((alpha >> 6) & 3u);
+                    m.blendFix = uint8_t(alpha >> 32);
+                }
+                else
+                    m.blend = bozo::render::Material::Blend::Opaque;
+                auto out = [](const Point &p) { return swirlVertex(p.x, p.y, p.u / 640.0f, p.v / 224.0f, p.rgba); };
+                swirlDraw(m, {out(a), out(b), out(c)});
+            }
+        };
+
+        void swirlPacket(const uint8_t *ram, uint32_t at, uint32_t qwords)
+        {
+            if (meshesOff || swirlOff || qwords < 2 || qwords > 4096)
+                return;
+            if (!g_swirl.active)
+            {
+                g_swirl = SwirlState{};
+                g_swirl.active = true;
+            }
+            g_swirl.thisFrame = true;
+            SwirlGs gs;
+            auto word = [&](uint32_t q, int k) { return r32(ram, at + 16u * q + 4u * uint32_t(k)); };
+            uint32_t q = 1; // the DMA tag and its VIF codes (FLUSHA, DIRECT)
+            while (q < qwords)
+            {
+                const uint64_t lo = uint64_t(word(q, 0)) | uint64_t(word(q, 1)) << 32;
+                const uint64_t regs = uint64_t(word(q, 2)) | uint64_t(word(q, 3)) << 32;
+                ++q;
+                const uint32_t nloop = uint32_t(lo & 0x7FFF), flg = uint32_t((lo >> 58) & 3u);
+                const uint32_t nreg = uint32_t(lo >> 60) ? uint32_t(lo >> 60) : 16u;
+                if (flg != 0)
+                    break;
+                if ((lo >> 46) & 1u)
+                    gs.write(0, (lo >> 47) & 0x7FF);
+                for (uint32_t i = 0; i < nloop && q < qwords; ++i)
+                    for (uint32_t r = 0; r < nreg && q < qwords; ++r, ++q)
+                    {
+                        const uint32_t reg = uint32_t(regs >> (4 * r)) & 15u;
+                        const uint32_t w0 = word(q, 0), w1 = word(q, 1), w2 = word(q, 2), w3 = word(q, 3);
+                        if (reg == 0xE)
+                            gs.write(w2 & 0xFF, uint64_t(w0) | uint64_t(w1) << 32);
+                        else if (reg == 0)
+                            gs.write(0, w0 & 0x7FF);
+                        else if (reg == 1)
+                            gs.rgba = (w0 & 0xFF) | (w1 & 0xFF) << 8 | (w2 & 0xFF) << 16 | (w3 & 0xFF) << 24;
+                        else if (reg == 3)
+                            gs.u = float(w0 & 0x3FFF) / 16.0f, gs.v = float(w1 & 0x3FFF) / 16.0f;
+                        else if (reg == 5)
+                            gs.vertex(float(w0 & 0xFFFF) / 16.0f, float(w1 & 0xFFFF) / 16.0f, !((w3 >> 15) & 1u));
+                    }
+                if ((lo >> 15) & 1u) // EOP
+                    break;
+            }
+        }
+        // The frame's swirl: its passes on the images, then the display buffer shown. A frame without one ends it.
+        void drawSwirl()
+        {
+            if (!g_swirl.thisFrame)
+            {
+                g_swirl.active = false;
+                g_swirl.draws.clear();
+                return;
+            }
+            g_swirl.thisFrame = false;
+            static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+            const uint8_t display = swirlImage(g_swirl.displayBp, false);
+            if (display)
+                swirlCopy(display, 0);
+            for (const HazeDraw &d : g_swirl.draws)
+                bozo::render::Renderer::instance().draw(d.material, identity, d.vertices.data(), uint32_t(d.vertices.size()));
+            g_swirl.draws.clear();
+        }
+
         bozo::render::MeshSubmitter g_submitter;
     } // namespace
 
@@ -3653,8 +3919,12 @@ namespace jc2
         return triangles;
     }
 
+    // The battle's entry swirl's packet (jc2_draw.cpp: list 1's commit from 0x4B7E30), drawn at the frame's end.
+    void meshesSwirlPacket(const uint8_t *ram, uint32_t at, uint32_t qwords) { swirlPacket(ram, at, qwords); }
+
     void meshesFrameEnd()
     {
+        drawSwirl();
         if (auto &backdrop = meshesBackdrop(); !backdrop.empty())
         {
             static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};

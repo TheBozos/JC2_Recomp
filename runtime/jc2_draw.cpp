@@ -27,6 +27,7 @@ namespace jc2
                      std::vector<bozo::render::Vertex> *behind = nullptr);
     std::vector<bozo::render::Vertex> &meshesBackdrop();
     void meshesFrameEnd();
+    void meshesSwirlPacket(const uint8_t *ram, uint32_t at, uint32_t qwords);
     void install2D(bozo::port::Registry &);
 
     // Widescreen (Hor+): the picture 16:9 instead of 4:3, the game's 640 x 448 in its middle and as much again at the
@@ -274,8 +275,10 @@ namespace jc2
             const uint32_t ra = ctx->r[31].uw[0];
             // The forest map's two packets (0x248728, 0x249A40): drawn natively from what they write.
             const bool map = ra == 0x00248E20u || ra == 0x00249B64u;
+            // The battle's entry swirl (overlay 0x4B7xxx): list 1's GS packet, read by jc2_meshes.cpp.
+            const bool swirl = ra == 0x004B7E30u && ctx->r[4].uw[0] == 1u;
             const bool traced = tracePackets && ra >= traceLo && ra < traceHi;
-            if (map || traced)
+            if (map || swirl || traced)
             {
                 auto rd = [&](uint32_t a) { uint32_t v; std::memcpy(&v, ram + (a & 0x1FFFFFFu), 4); return v; };
                 const uint32_t entry = 0x6CC5F0u + 16u * ctx->r[4].uw[0];
@@ -283,6 +286,8 @@ namespace jc2
                 const uint32_t at = rd(entry + 0x84) + (rd(entry + 0x8C) + half) * 16u, n = ctx->r[5].uw[0];
                 if (map && n < 4096u)
                     gifPacket2D(ram, at, n, 31);
+                if (swirl)
+                    meshesSwirlPacket(ram, at, n);
                 if (traced)
                 {
                     std::printf("[jc2:packet] buffer %u from %#x: %u qwords at %#x\n", ctx->r[4].uw[0], ra, n, at);
@@ -328,6 +333,35 @@ namespace jc2
                 }
             }
             rt->functions.generated(kBufferEnd0)(ram, ctx, rt);
+        }
+        // The battle's entry swirl runs its own 120 frames (0x4B4420, its counter at gp - 0x6A14 up by one a frame, the
+        // picture faded to black by then, black after) while the battle loads: on the PS2 the disc's load outlasts it.
+        // The battle's step 0x1A05E0 stops it (0x4B4350) once the load is done; here the load takes a few frames, which
+        // cut the swirl at its 33rd, still bright yellow. So the step waits, drawing the swirl's frame, until it is over.
+        // JC2_SWIRL_WAIT=0: the game's own timing.
+        constexpr uint32_t kBattleSwirlStop = 0x001A05E0u;
+        constexpr uint32_t kSwirlDraw = 0x004B4420u;
+        void battleSwirlStop(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            static const bool off = [] {
+                const char *v = std::getenv("JC2_SWIRL_WAIT");
+                return v && v[0] == '0';
+            }();
+            const uint32_t gp = ctx->r[28].uw[0];
+            const uint32_t active = read32(ram, gp - 0x6A10u), counterBits = read32(ram, gp - 0x6A14u);
+            float counter;
+            std::memcpy(&counter, &counterBits, 4);
+            // The overlay's code as this was read: the stop's call and the swirl's first instruction.
+            const bool known = read32(ram, kBattleSwirlStop + 0x14u) == (0x0C000000u | (0x004B4350u >> 2)) &&
+                               read32(ram, kSwirlDraw) == 0x27BDFE20u;
+            if (!off && active && known && counter <= 120.0f)
+                if (const auto draw = rt->functions.generated(kSwirlDraw))
+                {
+                    draw(ram, ctx, rt);
+                    ctx->pc = ctx->r[31].uw[0];
+                    return;
+                }
+            rt->functions.generated(kBattleSwirlStop)(ram, ctx, rt);
         }
         void censusFrameEnd()
         {
@@ -396,5 +430,6 @@ namespace jc2
         r.registerFunction(kBufferBase, bufferBase);
         r.registerFunction(kBufferCommit, bufferCommit);
         r.registerFunction(kBufferEnd0, bufferEnd0);
+        r.registerFunction(kBattleSwirlStop, battleSwirlStop);
     }
 } // namespace jc2
