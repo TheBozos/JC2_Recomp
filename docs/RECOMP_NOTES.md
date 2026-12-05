@@ -1993,3 +1993,12 @@ CSA 14 (grey), the arrow CSA 0 to 3 as it cycles. gsPage's texture key multiplie
 them; in a product, bits 56 and up reach only bits above them: every CSA of a page got one key, and the GPU cache
 gave the diamond the arrow's texture. The key now mixes the high bits down. The map matches PCSX2's
 (`build/scratch/bt/map_zoom3.png`; the arrow's shade is its cycle's phase). The regression states are unchanged.
+
+## The Kumari Gate's forest picker against PCSX2
+PCSX2 runs can now go beside other ports' PCSX2s (`pcsx2_run.py --cheat`: the pad script played inside the game by a
+cheat that hooks scePadRead, VP2S's tool; a data folder of its own, build/pcsx2c). The forest picker ("Select a
+Forest.", then Nico's "Wanna go to Wind Forest?": port `build/scratch/bt/pf.pad` frames 3000 and 3200, PCSX2
+`px/cp2` 7800 and 7900) stood on black; the PS2's has a dark slate backdrop. The game draws it as the other menus'
+backdrops: a plain GS packet in buffer 0 (0x2C3664 to 0x2C38AC, closed from 0x2C388C, its start in s2), a Gouraud
+quad from (52,60,64) at the top left to black at the bottom right. Drawn natively now: the mean cell difference went
+from 18.4 to 1.00 on the picker and from 10.1 to 1.26 on Nico's question. The regression states are unchanged.
