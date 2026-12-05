@@ -918,6 +918,17 @@ namespace jc2
             batch.setsZbuf = true; // the models write depth (ZBUF.ZMSK off): the submitter keeps the last batch's otherwise
             batch.alpha = material.alpha;
             batch.test = material.test;
+            // CLAMP_1 at +0x40 (WMS bits 0-1, WMT 2-3): CLAMP or REGION_CLAMP (its region the whole texture in the ones
+            // seen) clamp; REPEAT and REGION_REPEAT repeat. The new game's light burst (resource 3879): its rings (chain
+            // 0xDB1AC0, 0xFC000FC00A: region clamp 0-63 of 64x64) are bands to v 0.55; repeated, their edges filtered in
+            // the texture's far rows and stood as thin bright ellipses where PCSX2 shows a soft glow.
+            {
+                uint64_t clamp = 0;
+                std::memcpy(&clamp, material.bytes + 0x40, 8);
+                const uint32_t wms = clamp & 3u, wmt = (clamp >> 2) & 3u;
+                batch.clampU = wms == 1u || wms == 2u;
+                batch.clampV = wmt == 1u || wmt == 2u;
+            }
             // TEST: an alpha test that always fails (ATST NEVER) with AFAIL FB_ONLY or RGB_ONLY writes the colour and
             // never the depth (the arrival's light pillar, ring and glow: the layers behind the first still add).
             const uint32_t ate = material.test & 1u, atst = (material.test >> 1) & 7u, afail = (material.test >> 12) & 3u;

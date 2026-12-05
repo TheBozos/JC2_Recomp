@@ -2033,3 +2033,16 @@ frame, and its window waited a second on the second. Six names of one binary, tw
 the regression states are the same over two passes (new baseline build/scratch/reg31), the forest arrival's two runs
 are identical (its star scored 2.43 or 4.46 from run to run: 4.46 now), and the new game's light burst matches PCSX2
 at 7.65 and 4.37 (17400 and 17480). JC2_NO_LOCKSTEP=1: as before.
+
+## Model textures clamp as their CLAMP register says
+The new game's light burst still drew thin bright ellipses around Levant where PCSX2 shows a soft glow band (port
+frame 17200 of `build/scratch/bt/ng4.pad`, PCSX2 `px/ng6` 17700). They were the rings, chain 0xDB1AC0 of resource
+3879, drawn four times at different sizes: bands that use the texture's rows to v 0.55. A model material holds its
+GS registers: PRIM +0x30, ALPHA +0x38, CLAMP_1 +0x40, TEST +0x48. The rings' CLAMP is 0xFC000FC00A, REGION_CLAMP on
+both axes over 0 to 63 of their 64x64 texture (the shell's the same over 32x32; chain 0xDB35B0's REGION_REPEAT in u).
+The port repeated every model texture, so the bands' edges filtered in the texture's far rows. A model batch now
+clamps where WMS / WMT are CLAMP or REGION_CLAMP. The rings and some stray streaks are gone; the burst's scores
+against PCSX2 went from 6.49, 7.24, 7.65, 4.37 to 6.14, 6.76, 6.89, 4.13 (frames 17200, 17250, 17400, 17480). The
+regression states change by about 50 pixels each: a light seam along a pillar's edge in the hub is gone, the same
+wrap. The rest of the new game (frames 8100 to 19400) matches PCSX2 at about 2, but where the dialogue's presses
+fall differently.
