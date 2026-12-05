@@ -273,8 +273,65 @@ namespace jc2
                         a3, ra, ctx->r[2].uw[0], (unsigned long long)bozo::port::vblankCount(rt));
     }
 
+    // The game's own rand and srand (0x134828, 0x134818): its libc's 32-bit generator, seed * 1103515245 + 12345, the
+    // low 31 bits returned, the state at the reentrancy block's +0x58 (*0x4E5DBC; 0x4E5B28). BozoEngine's libc
+    // answers rand with a later newlib's 64-bit generator, so every draw (the field's encounters from 0x166D78, damage,
+    // the enemies' choices) differed from the PS2's. The game seeds it with its frame count (0x433700:
+    // srand(*0x6D6190)), again at each new field.
+    constexpr uint32_t kReent = 0x004E5DBCu;
+    uint32_t randState(const uint8_t *ram)
+    {
+        uint32_t reent;
+        std::memcpy(&reent, ram + kReent, 4);
+        return (reent & 0x1FFFFFFu) + 0x58u;
+    }
+    void gameRand(uint8_t *ram, R5900Context *ctx, Runtime *)
+    {
+        const uint32_t at = randState(ram);
+        uint32_t s;
+        std::memcpy(&s, ram + at, 4);
+        s = s * 1103515245u + 12345u;
+        std::memcpy(ram + at, &s, 4);
+        ctx->r[2].ud[0] = s & 0x7FFFFFFFu;
+        ctx->pc = ctx->r[31].uw[0];
+    }
+    // JC2_TRACE_RAND=1 lists the seeds; JC2_SRAND=a:b[,c:d] seeds b where the game seeds a (a reference run's seed,
+    // PCSX2's frame count, read through PINE: tools/pine_log.py), so the port draws the reference's numbers.
+    const bool traceRand = std::getenv("JC2_TRACE_RAND") != nullptr;
+    uint32_t mappedSeed(uint32_t s)
+    {
+        static const std::map<uint32_t, uint32_t> map = [] {
+            std::map<uint32_t, uint32_t> m;
+            if (const char *v = std::getenv("JC2_SRAND"))
+                for (const char *p = v; *p;)
+                {
+                    char *end;
+                    const unsigned long a = std::strtoul(p, &end, 0);
+                    if (*end != ':')
+                        break;
+                    const unsigned long b = std::strtoul(end + 1, &end, 0);
+                    m[uint32_t(a)] = uint32_t(b);
+                    p = *end == ',' ? end + 1 : end;
+                }
+            return m;
+        }();
+        auto it = map.find(s);
+        return it == map.end() ? s : it->second;
+    }
+    void gameSrand(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+    {
+        const uint32_t s = mappedSeed(ctx->r[4].uw[0]);
+        if (traceRand)
+            std::fprintf(stderr, "[jc2:rand] srand(%u) -> %u from %#x (vblank %llu)\n", ctx->r[4].uw[0], s,
+                         ctx->r[31].uw[0], (unsigned long long)bozo::port::vblankCount(rt));
+        std::memcpy(ram + randState(ram), &s, 4);
+        ctx->pc = ctx->r[31].uw[0];
+    }
+
     void install(Runtime &, bozo::port::Registry &r)
     {
+        r.registerFunction(0x134828u, gameRand); // rand
+        r.registerFunction(0x134818u, gameSrand); // srand
         if (traceStream)
         {
             r.registerFunction(0x234a60u, traceCall<0x234a60u>); // the M2SOUND EE server's handler

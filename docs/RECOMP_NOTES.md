@@ -2109,3 +2109,21 @@ top left of "Fire Spy 1" as Levant walks in. The picture is in the GS pages the 
 falls back to gsPicture (the record's TEX0 read from the uploads). Checked against PCSX2 (green eyes); the regression
 states are unchanged. The four forests' arrivals and the Earth and Water walks match PCSX2 (mean differences under 1).
 Test runs: copy a card with tools/cardcopy.sh, not cp -r (the game takes a slot's file by the listing's order).
+
+## The game's own random numbers (2026-12-05)
+
+- The game's libc rand (0x134828) is the 32-bit generator seed * 1103515245 + 12345, the low 31 bits returned, its
+  state at the reentrancy block's +0x58 (*0x4E5DBC: 0x4E5B28). The externals list names it, so BozoEngine answered it
+  with its own libc's rand, a later newlib's 64-bit generator (state * 6364136223846793005 + 1): every draw differed
+  from the PS2's (the field's encounters, called from 0x166D78; damage; the enemies' choices). Fix
+  (runtime/jc2_port.cpp): rand and srand registered as the game's own, on the guest's state.
+- The game seeds it with its frame count (0x433700: srand(*0x6D6190)) after a load and at each forest arrival:
+  1618 and 3524 in the port's Water Forest run, 3353 and 8483 in PCSX2's (PCSX2's loads take more frames).
+- Matching a reference run: JC2_TRACE_RAND=1 lists the port's seeds; JC2_SRAND=a:b[,c:d] seeds b where the game
+  seeds a. PCSX2's seeds come from its RAM through PINE (build/pcsx2c's PCSX2.ini: EnablePINE, slot 28111;
+  tools/pine_log.py OUT 28111 SECONDS 6d6190 4e5b28 logs the frame count and the state; a state's seed is found by
+  running the generator back). With JC2_SRAND=1618:3353,3524:8483 the port's Water Forest walk (bt/wb2.pad) meets
+  PCSX2's encounter on the same frame, the same enemy; the battle intro within 0.3 of a level. (The two saves' parties
+  differ, so the fights part after the intro.)
+- Regression: the throne room and f15 states differ by a few sparkles (6 and 93 pixels), now drawn from the game's
+  sequence; reg39 is the new baseline.
