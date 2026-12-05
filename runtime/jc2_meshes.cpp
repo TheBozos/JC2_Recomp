@@ -57,6 +57,7 @@ namespace jc2
     bool widescreen(); // jc2_draw.cpp: the picture is 16:9 this frame
     std::shared_ptr<const bozo::render::Texture> decodeTim2Picture(const uint8_t *header, uint32_t palette, uint64_t key);
     size_t pictureCacheSize();
+    bool ipuRingHolds(uint32_t address); // jc2_ipu.cpp: inside a ring the IPU player decodes frames into
 
     namespace
     {
@@ -486,6 +487,9 @@ namespace jc2
         }
 
         const TextureView *materialTexture(const uint8_t *ram, const uint8_t *material);
+        const TextureView *gsPicture(const uint8_t *ram, uint32_t record, uint64_t texa);
+        bool pageRewritten(const uint8_t *ram, uint32_t record, uint64_t tex0, uint32_t own, uint32_t ownBytes);
+        std::map<uint32_t, std::pair<uint32_t, uint32_t>> g_recordPictures; // a bank record's TIM2 picture (address, bytes)
 
         // 0x13DAE0(bank, slot, count, records, tim2): a texture slot registered.
         constexpr uint32_t kTextureSlot = 0x0013DAE0u;
@@ -519,6 +523,13 @@ namespace jc2
             if (index >= count || !records)
                 return nullptr;
             const uint32_t record = records + index * 0x60u;
+            // The record's page written since by something other than its picture (a battle effect plays an IPU
+            // animation into it: the forest encounter's light pillar): the page as uploaded, as the GS samples it.
+            if (auto own = g_recordPictures.find(record);
+                own != g_recordPictures.end() &&
+                pageRewritten(ram, record, r64(ram, record + 0x20), own->second.first, own->second.second))
+                if (const TextureView *uploaded = gsPicture(ram, record, 0x80u))
+                    return uploaded;
             auto found = g_textures.find(record);
             if (found != g_textures.end())
                 return found->second.texture ? &found->second : nullptr;
@@ -526,6 +537,8 @@ namespace jc2
             if (!tim2)
                 tim2 = findTim2(ram, count, records);
             const std::vector<uint32_t> pictures = tim2Pictures(ram, tim2);
+            if (index < pictures.size())
+                g_recordPictures[record] = {pictures[index] & 0x1FFFFFFu, r32(ram, pictures[index])};
             if (index >= pictures.size())
             {
                 static int warned = 0;
@@ -1843,6 +1856,7 @@ namespace jc2
             uint64_t serial = 0;
         };
         std::vector<Upload> g_uploads; // oldest first
+        std::set<uint32_t> g_ringPages; // pages (TBP) an IPU animation's frames were sent to
         uint64_t g_uploadSerial = 0;
         const bool traceUploads = std::getenv("JC2_TRACE_UPLOADS") != nullptr;
 
@@ -1879,9 +1893,56 @@ namespace jc2
             if ((traceUploads && g_uploadSerial <= 200) || long(u.dbp) == tracePage)
                 std::fprintf(stderr, "[jc2:upload] page %#x width %u psm %#x at %u,%u %u x %u from %#x\n", u.dbp, u.dbw,
                              u.psm, u.x, u.y, u.w, u.h, u.spans.empty() ? 0u : u.spans[0].first);
+            if (!u.spans.empty() && ipuRingHolds(u.spans[0].first))
+                g_ringPages.insert(u.dbp);
             g_uploads.push_back(std::move(u));
             if (g_uploads.size() > 2048u)
                 g_uploads.erase(g_uploads.begin());
+        }
+
+        // A bank record's page written since its own TIM2 picture by an IPU animation's frames (a battle effect plays
+        // one into its mesh's page: the forest encounter's light pillar), with the uploads noted covering the record's
+        // whole picture (so the page can be read from them). Only the IPU rings count: other transfers from outside
+        // the picture (the same TIM2 sent from another copy) are not a new picture, and reading those pages from the
+        // uploads recoloured the battle's circle and monsters.
+        bool pageRewritten(const uint8_t *ram, uint32_t record, uint64_t tex0, uint32_t own, uint32_t ownBytes)
+        {
+            const uint32_t tbp = uint32_t(tex0) & 0x3FFFu, psm = uint32_t(tex0 >> 20) & 0x3Fu;
+            if (!g_ringPages.count(tbp))
+                return false;
+            // The newest transfer into the page from either: its own picture (not rewritten) or a ring.
+            bool ring = false;
+            for (auto it = g_uploads.rbegin(); it != g_uploads.rend(); ++it)
+            {
+                if (it->dbp != tbp || it->psm != psm || it->spans.empty())
+                    continue;
+                const uint32_t from = it->spans[0].first;
+                if (from >= own && from - own < ownBytes)
+                    return false;
+                if (ipuRingHolds(from))
+                {
+                    ring = true;
+                    break;
+                }
+            }
+            if (!ring)
+                return false;
+            const uint32_t place = r32(ram, record + 0x10), size = r32(ram, record + 0x14);
+            const uint32_t px = place & 0xFFFFu, py = place >> 16, w = size & 0xFFFFu, h = size >> 16;
+            if (!w || !h || w > 1024u || h > 1024u)
+                return false;
+            // Covered: every 16 x 16 cell of the picture inside some transfer.
+            for (uint32_t cy = py; cy < py + h; cy += 16u)
+                for (uint32_t cx = px; cx < px + w; cx += 16u)
+                {
+                    bool inside = false;
+                    for (auto it = g_uploads.rbegin(); it != g_uploads.rend() && !inside; ++it)
+                        inside = it->dbp == tbp && it->psm == psm && cx >= it->x && cx < it->x + it->w && cy >= it->y &&
+                                 cy < it->y + it->h;
+                    if (!inside)
+                        return false;
+                }
+            return true;
         }
 
         // A GIF stream: A+D registers set the transfer, IMAGE data carries its pixels.
@@ -4098,6 +4159,7 @@ namespace jc2
         if (a.loading() && a.sectionLeft() == 0)
         {
             g_uploads.clear();
+            g_ringPages.clear();
             return;
         }
         uint64_t n = bozo::state::count(a, g_uploads.size());
@@ -4113,5 +4175,9 @@ namespace jc2
                 bozo::state::fields(a, address, bytes);
         }
         bozo::state::fields(a, g_uploadSerial);
+        if (a.loading())
+        {
+            g_ringPages.clear(); // the rings are noted again as the player decodes
+        }
     }
 }

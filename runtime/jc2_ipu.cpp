@@ -50,6 +50,7 @@ namespace jc2
             std::unique_ptr<bozo::libs::IpuStream> stream;
         };
         std::map<uint32_t, Opened> g_streams; // by the stream's address (its bytes checked: the memory is reused)
+        std::map<uint32_t, uint32_t> g_rings; // the rings decoded into: address, bytes
 
         bozo::libs::IpuStream *streamAt(const uint8_t *ram, uint32_t address)
         {
@@ -101,6 +102,7 @@ namespace jc2
             const uint32_t mbw = r32(ram, object + 0x44), mbh = r32(ram, object + 0x48), frameBytes = mbw * mbh * 1024u;
             const uint32_t slot = r32(ram, object + 0x58) % ring;
             const uint32_t dest = (r32(ram, object + 0x6C) & 0x1FFFFFFu) + slot * frameBytes;
+            g_rings[r32(ram, object + 0x6C) & 0x1FFFFFFu] = ring * frameBytes;
             bozo::libs::IpuStream *stream = streamAt(ram, r32(ram, object + 0x28));
             if (stream && stream->width() == int(mbw * 16u) && stream->height() == int(mbh * 16u) && frameBytes &&
                 dest >= 0x100000u && dest + frameBytes <= 0x2000000u && stream->frames() > 0)
@@ -171,6 +173,17 @@ namespace jc2
             ctx->r[2].ud[0] = 0; // nothing in flight: the kick stops the group, the next one tops the rings up
             ctx->pc = ctx->r[31].uw[0];
         }
+    }
+
+    // An address inside a ring the player decoded frames into (the texture side: a page those frames go to).
+    bool ipuRingHolds(uint32_t address)
+    {
+        address &= 0x1FFFFFFu;
+        auto it = g_rings.upper_bound(address);
+        if (it == g_rings.begin())
+            return false;
+        --it;
+        return address - it->first < it->second;
     }
 
     void installIpu(bozo::port::Registry &r)

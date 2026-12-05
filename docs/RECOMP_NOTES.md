@@ -2077,3 +2077,25 @@ then matches at about 1.5 where the presses fall alike. Left: on the PS2 the HUD
 into the swirl, as the game drew it into the same buffer; the port's 2D is drawn over the frame, not in it, so the
 previous picture the swirl starts from has no icon. The intro's camera runs about 25 frames ahead of PCSX2's
 (PCSX2 still loading the battle's data?). The regression states are unchanged (reg36 = reg35).
+
+## Battle effects with an IPU animation as their texture (2026-12-05)
+
+- Found while looking for PCSX2's light pillar in the forest battle (px/fb3, frames 10330-10600: a soft cyan shaft of
+  streaks on the player's monster). The port's own fight (state bt/ps/f3700, Cross every 60 frames) ends before it:
+  the encounter's damage and choices differ from PCSX2's (its RNG), so the two fights part after the swirl. Holding
+  the enemy alive (a temporary damage scale in 0x275890's wrapper) let the enemy cast "Maltis", whose beam the port
+  drew as a flat white sheet beside the monster.
+- The beam is a static mesh (resource 3538, chain 0xdd9da0, 80 triangles, ALPHA 0x48 additive). Its material points
+  at bank 0 slot 0 record 0 (0xde85b0: TEX0 CT32 64 x 64 at TBP 0x3adc, DECAL), whose TIM2 picture is a placeholder:
+  0x40FFFFFF everywhere (white, alpha 64). The effect plays an IPU animation into that page: object 0xde8640 (stream
+  0xdded70, 64 x 64, 32 frames, looping, a two-frame ring at 0xde8740), its frames sent as sixteen 16 x 16 macroblocks
+  each into TBP 0x3adc. The GS samples those; the port's bank textures are decoded from the TIM2 and never saw them.
+- Fix (runtime/jc2_meshes.cpp `pageRewritten`, runtime/jc2_ipu.cpp `ipuRingHolds`): the IPU player notes the rings it
+  decodes into; a page sent a transfer from a ring is marked; a bank record on such a page whose newest transfer (of
+  its own TIM2 picture or a ring) came from a ring, with the uploads covering its picture, is read from the uploads
+  (`gsPicture`), as the GS has it. Only the rings count: taking any transfer from outside the record's picture
+  (the same TIM2 sent from another copy) recoloured the battle circle's plates and the enemy.
+- The game holds the animation (0x2B0C70(object, on) sets / clears the object's 0x20; 0x2B0DA0 skips held objects)
+  for the first 24 frames the beam is shown, so those frames show the placeholder sheet on the PS2's page too; after
+  that, yellow streaks centred on the monster. Four regression states unchanged; in the battle only the beam frames
+  differ. PCSX2's pillar (cyan; its spell not identified) was not reached in the port, so the beam is not checked side by side.
