@@ -1567,6 +1567,10 @@ namespace jc2
             const TextureView *view = residentRecord(ram, record);
             if (!view && record >= 0x100000u && record + 0x60u <= 0x2000000u)
                 view = residentCopy(ram, record);
+            // Neither: a record of the effect's own (the fire forest's flames, caller 0x23DBC8), its picture only
+            // in the GS pages the game uploaded.
+            if (!view && record >= 0x100000u && record + 0x60u <= 0x2000000u)
+                view = gsPicture(ram, record, 0x80u);
             return view ? view->texture : nullptr;
         }
 

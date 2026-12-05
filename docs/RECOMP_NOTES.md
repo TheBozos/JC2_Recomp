@@ -2099,3 +2099,13 @@ previous picture the swirl starts from has no icon. The intro's camera runs abou
   for the first 24 frames the beam is shown, so those frames show the placeholder sheet on the PS2's page too; after
   that, yellow streaks centred on the monster. Four regression states unchanged; in the battle only the beam frames
   differ. PCSX2's pillar (cyan; its spell not identified) was not reached in the port, so the beam is not checked side by side.
+
+## Effect sprites with only a GS picture (2026-12-05)
+
+The Fire Forest's creatures glow from their eyes: effect sprites drawn through program C (flags 0x4, caller 0x23DBC8)
+whose record is the effect's own, not a texture bank's, and comes with no TIM2 (tim2 0, picture -1). recordTexture
+found neither a bank slot nor a bank record it copies, so the sprites drew in their flat colour: yellow blocks near the
+top left of "Fire Spy 1" as Levant walks in. The picture is in the GS pages the game uploaded, so recordTexture now
+falls back to gsPicture (the record's TEX0 read from the uploads). Checked against PCSX2 (green eyes); the regression
+states are unchanged. The four forests' arrivals and the Earth and Water walks match PCSX2 (mean differences under 1).
+Test runs: copy a card with tools/cardcopy.sh, not cp -r (the game takes a slot's file by the listing's order).
