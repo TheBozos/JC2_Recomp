@@ -773,9 +773,11 @@ namespace jc2
         // Program B's colour (VU 0x57D / 0x479, checked against the microcode run on a captured frame):
         //   d = max(0, L . n)  with n the object normal taken through W as is (not renormalised)
         //   colour = min(1, (C0 d0 + C1 d1 + C2 d2 + ambient) x base) x scale, truncated
-        // base is the material colour, or the vertex colour / 127 when the material has bit 1, its alpha too (the forest
-        // arrival's falling star, chain 0x198D7A0 in resource 3322: rays from a centre at alpha 128 to tips at 0, as the
-        // PCSX2 dump has them; the port gave the tips the material's 128); scale is VU[1] (255)
+        // base is the material colour, or the vertex colour / 127 when the material has bit 1; then alpha is the material's
+        // times the vertex's / 127 (the forest arrival's falling star, chain 0x198D7A0 in resource 3322: rays from a
+        // centre at alpha 128 to tips at 0 under a material at 1.0, as the PCSX2 dump has them; the new game's light
+        // burst, resource 3879: vertices all at 128 under a material alpha that fades, 0.25 then less, as PCSX2 shows
+        // it); scale is VU[1] (255)
         // halved to 128.01 for textured materials (bit 5 without bit 8). Unlit (program bit 0): base x scale.
         uint32_t staticColour(const Lights &l, const MaterialView &m, const float wn[3], const uint8_t *vc, bool unlit)
         {
@@ -783,8 +785,11 @@ namespace jc2
             const float scale = halve ? 255.0f * 0.502f : 255.0f;
             float base[4] = {m.colour[0], m.colour[1], m.colour[2], m.colour[3]};
             if (vc && (m.flags & 2u))
+            {
                 for (int c = 0; c < 4; ++c)
                     base[c] = vc[c] / 127.0f;
+                base[3] *= m.colour[3];
+            }
             float col[4];
             if (unlit)
                 for (int c = 0; c < 4; ++c)

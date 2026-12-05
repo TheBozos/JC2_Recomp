@@ -2002,3 +2002,18 @@ Forest.", then Nico's "Wanna go to Wind Forest?": port `build/scratch/bt/pf.pad`
 backdrops: a plain GS packet in buffer 0 (0x2C3664 to 0x2C38AC, closed from 0x2C388C, its start in s2), a Gouraud
 quad from (52,60,64) at the top left to black at the bottom right. Drawn natively now: the mean cell difference went
 from 18.4 to 1.00 on the picker and from 10.1 to 1.26 on Nico's question. The regression states are unchanged.
+
+## The new game's light burst against PCSX2
+After the opening movie a burst of light fills the screen (resource 3879, additive, ALPHA 0x48): ray cones (chain
+0xDB1AC0) under a material alpha of 0.25 and a shell (0xDB3A70) at 0.19, both fading, every vertex at alpha 128. The
+falling star's fix had the vertex alpha replace the material's, so the burst drew at about four times the PS2's
+brightness: port `build/scratch/bt/ng*.pad` frames 17400 to 17520 against PCSX2 17900 to 17920 (the PCSX2 run trails
+by about 510 frames here) scored about 40. With bit 1 the alpha is now the material's times the vertex's / 127 (the
+star's material is 1.0, so the star is unchanged): about 9 to 17. Some brightness and thin elliptical lines remain;
+settling them needs a PCSX2 GS dump of the burst.
+The regression states are unchanged except the Water Orb room (s398960), whose blended objects (the candle glows, the
+left portal, a yin-yang plate, the crystals) come out one or two levels apart between builds. Not this rule: no
+material there has bit 1 and an alpha other than 1.0, the vertices the meshes hand the renderer are byte for byte the
+same, and HEAD's own code with only a debug dump added gives the same image as the new rule. The room has two stable
+images that follow the code's layout: something below the meshes (an uninitialised value, or an order that depends on
+an address) to find later.
