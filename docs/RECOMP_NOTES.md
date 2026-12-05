@@ -2017,3 +2017,19 @@ material there has bit 1 and an alpha other than 1.0, the vertices the meshes ha
 same, and HEAD's own code with only a debug dump added gives the same image as the new rule. The room has two stable
 images that follow the code's layout: something below the meshes (an uninitialised value, or an order that depends on
 an address) to find later.
+
+## Reproducible test runs
+The Water Orb room's regression capture (s398960, frame 399050) came out one of two pictures, a level or two apart on
+the candle glows, the left portal, a yin-yang plate and the crystals, and which one followed the build: the alpha
+rule above, a debug print, or only the binary's file name. Not the rendering: the same binary under another name gave
+the other picture, and the run's frame 399050 and 399051 were the two. A hidden run's window captured at the first
+present after the frame asked had ended, while the game ran on: the picture was that frame's or the next's, as the
+window's thread came round. The baseline (reg20) was the next frame's in every state but wa22.
+A hidden run now holds the game at each capture frame until the window has captured it (WindowOptions::onCaptured;
+the picture is published before the frame counts as ended, so while it holds the window's latest picture is that
+frame's), and keeps the EE's own clock (no real time: the host charged cycles to the game whenever the PC lagged two
+fields behind). The engine's own lockstep was tried first: a movie publishes its picture besides the frame's, two a
+frame, and its window waited a second on the second. Six names of one binary, two at a time, now give one picture;
+the regression states are the same over two passes (new baseline build/scratch/reg31), the forest arrival's two runs
+are identical (its star scored 2.43 or 4.46 from run to run: 4.46 now), and the new game's light burst matches PCSX2
+at 7.65 and 4.37 (17400 and 17480). JC2_NO_LOCKSTEP=1: as before.

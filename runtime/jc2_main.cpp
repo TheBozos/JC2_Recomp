@@ -9,6 +9,9 @@
 #include "jc2_functions.h"
 #include "jc2_menu.h"
 #include <array>
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <cmath>
 #include <iterator>
 #include <algorithm>
@@ -243,6 +246,10 @@ static int run(int argc, char **argv)
         bozo::render::Renderer::instance().setGsAlphaArithmetic(!(e && *e == '0'));
     }
     options.realTime = window;
+#ifdef JC2_WITH_WINDOW
+    if (windowOptions.hidden && !std::getenv("JC2_NO_LOCKSTEP"))
+        options.realTime = false; // a test run keeps the EE's clock (below)
+#endif
     options.gameTag = "SLUS-20309";
     bozo::host::FreeHost host(options);
     bozo::ee::Dispatcher d(host);
@@ -308,6 +315,24 @@ static int run(int argc, char **argv)
         return 2;
     }
 #ifdef JC2_WITH_WINDOW
+    // A hidden run (captures, tests) is reproducible: the game holds at each capture frame until the window has captured
+    // it (WindowOptions::onCaptured), and the EE keeps its own clock (options.realTime above). The frame's picture is
+    // published before the frame counts as ended (jc2_port.cpp's frameWait), so while the game holds there the window's
+    // latest picture is that frame's and its frames-ended count is that frame. Without the hold a capture was the
+    // picture of the frame asked or of the next, as the window's thread came round: the Water Orb room's capture at
+    // 399050 was one or the other from run to run (its candle glows, crystals and portal a frame of animation apart),
+    // with the same binary under another file name; and in real time the host charged cycles to the game whenever the
+    // PC lagged two fields behind. (Not the engine's lockstep: a movie publishes its picture besides the frame's, two a
+    // frame, and its window waited a second on the second.) JC2_NO_LOCKSTEP=1: as before.
+    std::atomic<uint64_t> captured{0};
+    std::vector<uint64_t> holdAt;
+    const bool lockstep = window && windowOptions.hidden && !std::getenv("JC2_NO_LOCKSTEP");
+    if (lockstep)
+    {
+        holdAt = windowOptions.captureFrames;
+        std::sort(holdAt.begin(), holdAt.end());
+        windowOptions.onCaptured = [&captured](uint64_t frames) { captured.store(frames, std::memory_order_release); };
+    }
     bozo::app::FramePacer pacer;
     pacer.setPaced(window);
     bozo::app::DevicePad devices;
@@ -383,6 +408,12 @@ static int run(int argc, char **argv)
         jc2::debugFrame(d.runtime().memory.ram(), f);
 #ifdef JC2_WITH_WINDOW
         pacer.frameEnd();
+        if (lockstep && std::binary_search(holdAt.begin(), holdAt.end(), f + 1)) // f + 1: the frames ended
+        {
+            const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            while (captured.load(std::memory_order_acquire) < f + 1 && std::chrono::steady_clock::now() < limit)
+                std::this_thread::yield();
+        }
 #endif
         if (f % 60 == 0)
             std::printf("[jc2] frame=%llu pc=%x cycles=%llu\n", (unsigned long long)f, ctx->pc,

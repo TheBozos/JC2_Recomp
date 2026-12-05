@@ -153,7 +153,8 @@ build/bozo_game/jc2-headless --frames 600                    # no window (checks
 point of the current field, `--warp-exit` beside a forest level's exit, `--open-exits`), the story (`--chapter`,
 `--story-flag`, `--scene-done`, `--forest-stage`, `--subarea`), the battle launcher (`--battle N`), `--win-battles` (a
 debug cheat: each of your hits takes the enemy's last HP, and your side takes no damage), scripted input
-(`--pad-script`), hidden-window captures (`--hidden`, silent too) and `--mute`.
+(`--pad-script`), hidden-window captures (`--hidden`, silent too: reproducible, a capture frame is that frame's picture and the game keeps
+the EE's clock, `JC2_NO_LOCKSTEP=1` to run as a shown window does) and `--mute`.
 
 Video settings: in the game's own Options page (Options > **Video**, drawn in the game's
 look under its four entries, with **Cheats** and **Quit Game**), or F2 > Video. They are saved in `video.ini` in the user
