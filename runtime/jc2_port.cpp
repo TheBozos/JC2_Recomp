@@ -5,8 +5,11 @@
 #include "bozo/libs/libraries.h"
 #include "bozo/port.h"
 #include "jc2_functions.h"
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <array>
+#include <vector>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -285,51 +288,318 @@ namespace jc2
         std::memcpy(&reent, ram + kReent, 4);
         return (reent & 0x1FFFFFFu) + 0x58u;
     }
-    void gameRand(uint8_t *ram, R5900Context *ctx, Runtime *)
+    // Test aids for matching a reference run (PCSX2's numbers, read through PINE: build/scratch/tools/pine_log.py):
+    // JC2_TRACE_RAND=1 lists the seeds, 2 each frame's calls too (the frame count 0x6D6190), 3 each pad read's
+    // count of calls ("[jc2:padrand] read calls vblank", with JC2_PAD_CLOCK=reads); JC2_SRAND=a:b[,c:d]
+    // seeds b where the game seeds a; JC2_RAND_SYNC=s@a:b[,...] moves the generator, at its a-th call since
+    // seeding s, to its b-th (a load that took more or fewer frames than the reference's, its per-frame draws).
+    const int traceRand = [] {
+        const char *v = std::getenv("JC2_TRACE_RAND");
+        return v ? std::max(1, std::atoi(v)) : 0;
+    }();
+    // "a:b,..." pairs; with reads, an "a:b@c" entry's c goes to (*reads)[a].
+    std::map<uint32_t, uint32_t> pairsFrom(const char *name, std::map<uint32_t, uint32_t> *reads = nullptr)
+    {
+        std::map<uint32_t, uint32_t> m;
+        if (const char *v = std::getenv(name))
+            for (const char *p = v; *p;)
+            {
+                char *end;
+                const unsigned long a = std::strtoul(p, &end, 0);
+                if (*end != ':')
+                    break;
+                const unsigned long b = std::strtoul(end + 1, &end, 0);
+                m[uint32_t(a)] = uint32_t(b);
+                if (*end == '@')
+                {
+                    const unsigned long c = std::strtoul(end + 1, &end, 0);
+                    if (reads)
+                        (*reads)[uint32_t(a)] = uint32_t(c);
+                }
+                p = *end == ',' ? end + 1 : end;
+            }
+        return m;
+    }
+    // JC2_SRAND=seed:mapped[@reads],...: a seed replaced by PCSX2's; "@reads" is PCSX2's pad reads at that srand (the
+    // cheat counter 0xC1010), the port's read clock then set to it rather than moved as far as the seed.
+    std::map<uint32_t, uint32_t> g_seedReads;
+    const std::map<uint32_t, uint32_t> g_seedMap = pairsFrom("JC2_SRAND", &g_seedReads);
+    // JC2_RAND_SYNC's entries by seed and call: (s << 32 | a) -> b.
+    const std::map<uint64_t, uint32_t> g_randSync = [] {
+        std::map<uint64_t, uint32_t> m;
+        if (const char *v = std::getenv("JC2_RAND_SYNC"))
+            for (const char *p = v; *p;)
+            {
+                char *end;
+                const unsigned long seed = std::strtoul(p, &end, 0);
+                if (*end != '@')
+                    break;
+                const unsigned long a = std::strtoul(end + 1, &end, 0);
+                if (*end != ':')
+                    break;
+                const unsigned long b = std::strtoul(end + 1, &end, 0);
+                m[uint64_t(seed) << 32 | uint32_t(a)] = uint32_t(b);
+                p = *end == ',' ? end + 1 : end;
+            }
+        return m;
+    }();
+    uint32_t g_seed = 0, g_sinceSeed = 0;
+
+    void gameRand(uint8_t *ram, R5900Context *ctx, Runtime *rt)
     {
         const uint32_t at = randState(ram);
         uint32_t s;
         std::memcpy(&s, ram + at, 4);
+        if (auto sync = g_randSync.find(uint64_t(g_seed) << 32 | g_sinceSeed); sync != g_randSync.end())
+        {
+            // Forward, or back with the multiplier's inverse mod 2^32.
+            for (uint32_t k = g_sinceSeed; k < sync->second; ++k)
+                s = s * 1103515245u + 12345u;
+            for (uint32_t k = sync->second; k < g_sinceSeed; ++k)
+                s = (s - 12345u) * 4005161829u;
+            if (traceRand)
+                std::fprintf(stderr, "[jc2:rand] call %u moved to %u\n", g_sinceSeed, sync->second);
+            g_sinceSeed = sync->second;
+        }
         s = s * 1103515245u + 12345u;
         std::memcpy(ram + at, &s, 4);
+        ++g_sinceSeed;
+        if (traceRand >= 2)
+        {
+            static uint32_t frame = 0, calls = 0;
+            uint32_t now;
+            std::memcpy(&now, ram + 0x6D6190u, 4);
+            if (now != frame)
+            {
+                std::fprintf(stderr, "[jc2:rand] frame %u: %u calls (the next one the %u-th since the seed)\n", frame,
+                             calls, g_sinceSeed - 1);
+                frame = now, calls = 0;
+            }
+            ++calls;
+        }
+        (void)rt;
         ctx->r[2].ud[0] = s & 0x7FFFFFFFu;
         ctx->pc = ctx->r[31].uw[0];
     }
-    // JC2_TRACE_RAND=1 lists the seeds; JC2_SRAND=a:b[,c:d] seeds b where the game seeds a (a reference run's seed,
-    // PCSX2's frame count, read through PINE: tools/pine_log.py), so the port draws the reference's numbers.
-    const bool traceRand = std::getenv("JC2_TRACE_RAND") != nullptr;
-    uint32_t mappedSeed(uint32_t s)
-    {
-        static const std::map<uint32_t, uint32_t> map = [] {
-            std::map<uint32_t, uint32_t> m;
-            if (const char *v = std::getenv("JC2_SRAND"))
-                for (const char *p = v; *p;)
-                {
-                    char *end;
-                    const unsigned long a = std::strtoul(p, &end, 0);
-                    if (*end != ':')
-                        break;
-                    const unsigned long b = std::strtoul(end + 1, &end, 0);
-                    m[uint32_t(a)] = uint32_t(b);
-                    p = *end == ',' ? end + 1 : end;
-                }
-            return m;
-        }();
-        auto it = map.find(s);
-        return it == map.end() ? s : it->second;
-    }
+    uint32_t padReads();
+    void shiftPadReads(int32_t by);
     void gameSrand(uint8_t *ram, R5900Context *ctx, Runtime *rt)
     {
-        const uint32_t s = mappedSeed(ctx->r[4].uw[0]);
+        const auto mapped = g_seedMap.find(ctx->r[4].uw[0]);
+        const uint32_t s = mapped == g_seedMap.end() ? ctx->r[4].uw[0] : mapped->second;
         if (traceRand)
-            std::fprintf(stderr, "[jc2:rand] srand(%u) -> %u from %#x (vblank %llu)\n", ctx->r[4].uw[0], s,
-                         ctx->r[31].uw[0], (unsigned long long)bozo::port::vblankCount(rt));
+            std::fprintf(stderr, "[jc2:rand] srand(%u) -> %u from %#x (vblank %llu, pad read %u)\n", ctx->r[4].uw[0],
+                         s, ctx->r[31].uw[0], (unsigned long long)bozo::port::vblankCount(rt), padReads());
         std::memcpy(ram + randState(ram), &s, 4);
+        g_seed = s, g_sinceSeed = 0;
+        // The seed is the game's frame count (0x6D6190) after a load: PCSX2's loads run longer, so a mapped seed also
+        // moves that count and the pad's read clock as far, the inputs then landing on the same game frames.
+        if (mapped != g_seedMap.end() && *reinterpret_cast<uint32_t *>(ram + 0x6D6190u) == ctx->r[4].uw[0])
+        {
+            std::memcpy(ram + 0x6D6190u, &s, 4);
+            const auto reads = g_seedReads.find(ctx->r[4].uw[0]);
+            const int32_t by = reads != g_seedReads.end() ? int32_t(reads->second - padReads())
+                                                          : int32_t(s - ctx->r[4].uw[0]);
+            shiftPadReads(by);
+            if (traceRand)
+                std::fprintf(stderr, "[jc2:rand] frame count moved by %d, pad clock by %d\n",
+                             int32_t(s - ctx->r[4].uw[0]), by);
+        }
         ctx->pc = ctx->r[31].uw[0];
+    }
+
+    // JC2_PAD_CLOCK=reads: the pad script played by the game's own pad reads (its successful scePadRead calls on port 1,
+    // 0x122720), a press at script frame f on read f - 270, as build/scratch/tools/pcsx2_run.py --cheat plays it in PCSX2
+    // (VP2S's pcsx2_pad_pnach.py, FIRST_READ 270). The game reads no pad while it loads, so a frame-timed script lands
+    // elsewhere in the port, whose loads take fewer frames; by reads one script drives both the same way.
+    const bool padByReads = [] {
+        const char *v = std::getenv("JC2_PAD_CLOCK");
+        return v && std::strcmp(v, "reads") == 0;
+    }();
+    class ReadClock final : public bozo::libs::PadInput
+    {
+    public:
+        bozo::libs::PadInput *inner = nullptr;
+        // JC2_PAD_READS=N: the count at a loaded save state (it is not in the state; JC2_TRACE_RAND prints it at srand
+        // and JC2_PAD_SHOW=V at vblank V, the frame a state is saved at).
+        uint32_t reads = [] {
+            const char *v = std::getenv("JC2_PAD_READS");
+            return v ? uint32_t(std::strtoul(v, nullptr, 10)) : 0u;
+        }();
+        uint64_t show = [] {
+            const char *v = std::getenv("JC2_PAD_SHOW");
+            return v ? uint64_t(std::strtoull(v, nullptr, 10)) : ~0ull;
+        }();
+        // JC2_PAD_HOLD=seed@a:b,...: no buttons while the rand calls since that seed are in [a, b), the frames PCSX2's
+        // game still held the player after a load the port ends sooner (it idles as long, the wanderers moving on).
+        std::vector<std::array<uint32_t, 3>> holds = [] {
+            std::vector<std::array<uint32_t, 3>> h;
+            const char *v = std::getenv("JC2_PAD_HOLD");
+            for (const char *p = v; p && *p;)
+            {
+                unsigned s = 0, a = 0, b = 0;
+                if (std::sscanf(p, "%u@%u:%u", &s, &a, &b) == 3)
+                    h.push_back({s, a, b});
+                p = std::strchr(p, ',');
+                p = p ? p + 1 : nullptr;
+            }
+            return h;
+        }();
+        void read(uint32_t, int player, bozo::libs::PadInputState &out) override
+        {
+            inner->read(reads + 270u, player, out);
+            for (const auto &h : holds)
+                if (g_seed == h[0] && g_sinceSeed >= h[1] && g_sinceSeed < h[2])
+                {
+                    out.buttons = 0;
+                    out.lx = out.ly = out.rx = out.ry = 0x80;
+                    out.pressure = {};
+                }
+        }
+        void rumble(int player, bool small, uint8_t large) override { inner->rumble(player, small, large); }
+    };
+    ReadClock g_readClock;
+
+    // JC2_PAD_SYNC=FILE: PCSX2's pad reads against its rand calls, a seed on the first line then "read calls" lines
+    // (build/scratch/tools/lcg_index.py over a pine_log.py log of the cheat counter 0xC1010 and the rand state 0x4E5B28).
+    // The first read on which the port's calls since that seed reach a count PCSX2 logged becomes PCSX2's read: the
+    // loads PCSX2 polls the pad through for longer then hold the script back as far.
+    struct PadSync
+    {
+        uint32_t seed = 0;
+        std::map<uint32_t, uint32_t> firstRead; // calls since the seed -> PCSX2's first read with that count
+    };
+    // Several files, comma-separated: one per seed.
+    const std::vector<PadSync> g_padSyncFiles = [] {
+        std::vector<PadSync> files;
+        const char *v = std::getenv("JC2_PAD_SYNC");
+        for (const char *p = v; p && *p;)
+        {
+            const char *comma = std::strchr(p, ',');
+            const std::string path(p, comma ? comma : p + std::strlen(p));
+            p = comma ? comma + 1 : nullptr;
+            FILE *f = std::fopen(path.c_str(), "r");
+            if (!f)
+                continue;
+            PadSync s;
+            unsigned a = 0, b = 0;
+            if (std::fscanf(f, "%u", &a) == 1)
+                s.seed = a;
+            while (std::fscanf(f, "%u %u", &a, &b) == 2)
+                s.firstRead.emplace(b, a);
+            std::fclose(f);
+            files.push_back(std::move(s));
+        }
+        return files;
+    }();
+    // The last count applied, by seed: a count the port steps over (its calls offset from PCSX2's after a load of
+    // different length) still applies, the latest one at or below the port's calls.
+    const PadSync *g_padSyncOf = nullptr;
+    uint32_t g_padSyncLast = 0;
+    void syncPadReads()
+    {
+        const PadSync *sync = nullptr;
+        for (const PadSync &s : g_padSyncFiles)
+            if (s.seed == g_seed)
+                sync = &s;
+        if (!sync)
+            return;
+        auto it = sync->firstRead.upper_bound(g_sinceSeed);
+        if (it == sync->firstRead.begin())
+            return;
+        --it;
+        if (sync == g_padSyncOf && it->first <= g_padSyncLast)
+            return;
+        g_padSyncOf = sync;
+        g_padSyncLast = it->first;
+        // Forward only, and by two reads or more: PCSX2's counts are sampled through PINE a little late (a read's
+        // count one short), and a stale count below the port's would replay the script.
+        if (it->second >= g_readClock.reads + 2)
+        {
+            if (traceRand)
+                std::fprintf(stderr, "[jc2:pad] read %u moved to %u at rand call %u\n", g_readClock.reads,
+                             it->second, g_sinceSeed);
+            g_readClock.reads = it->second;
+        }
+    }
+
+    void padRead(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+    {
+        const uint32_t port = ctx->r[4].uw[0], slot = ctx->r[5].uw[0], ra = ctx->r[31].uw[0];
+        bozo::port::callLibrary(rt, ctx, 0x122720u);
+        ctx->pc = ra;
+        if (port == 0 && slot == 0 && ctx->r[2].uw[0])
+        {
+            ++g_readClock.reads;
+            syncPadReads();
+            // JC2_DUMP_AT_READ=N:FILE,...: EE RAM to FILE on read N (a step of the game to diff against another).
+            static const std::map<uint32_t, std::string> dumps = [] {
+                std::map<uint32_t, std::string> m;
+                const char *v = std::getenv("JC2_DUMP_AT_READ");
+                for (const char *p = v; p && *p;)
+                {
+                    const char *colon = std::strchr(p, ':'), *comma = std::strchr(p, ',');
+                    if (!colon)
+                        break;
+                    m.emplace(uint32_t(std::strtoul(p, nullptr, 10)),
+                              std::string(colon + 1, comma ? comma : colon + std::strlen(colon)));
+                    p = comma ? comma + 1 : nullptr;
+                }
+                return m;
+            }();
+            if (const auto d = dumps.find(g_readClock.reads); d != dumps.end())
+                if (FILE *f = std::fopen(d->second.c_str(), "wb"))
+                {
+                    std::fwrite(ram, 1, 0x2000000u, f);
+                    std::fclose(f);
+                }
+        }
+        // JC2_WATCH=ADDR,...: an EE word's changes, by pad read (hex addresses).
+        static std::vector<std::pair<uint32_t, uint32_t>> watches = [] {
+            std::vector<std::pair<uint32_t, uint32_t>> w;
+            const char *v = std::getenv("JC2_WATCH");
+            for (const char *p = v; p && *p;)
+            {
+                w.push_back({uint32_t(std::strtoul(p, nullptr, 16)) & 0x1FFFFFCu, 0xDEADBEEFu});
+                p = std::strchr(p, ',');
+                p = p ? p + 1 : nullptr;
+            }
+            return w;
+        }();
+        if (port == 0 && slot == 0)
+            for (auto &[address, last] : watches)
+            {
+                uint32_t now;
+                std::memcpy(&now, ram + address, 4);
+                if (now != last)
+                    std::fprintf(stderr, "[jc2:watch] %#x %08x -> %08x (pad read %u, rand call %u)\n", address, last,
+                                 now, g_readClock.reads, g_sinceSeed);
+                last = now;
+            }
+        if (traceRand >= 3 && port == 0 && slot == 0 && ctx->r[2].uw[0])
+            std::fprintf(stderr, "[jc2:padrand] %u %u %llu\n", g_readClock.reads, g_sinceSeed,
+                         (unsigned long long)bozo::port::vblankCount(rt));
+        if (bozo::port::vblankCount(rt) >= g_readClock.show)
+        {
+            std::fprintf(stderr, "[jc2:pad] %u reads at vblank %llu\n", g_readClock.reads,
+                         (unsigned long long)bozo::port::vblankCount(rt));
+            g_readClock.show = ~0ull;
+        }
+    }
+    uint32_t padReads() { return g_readClock.reads; }
+    void shiftPadReads(int32_t by) { g_readClock.reads += uint32_t(by); }
+    void installPadClock(bozo::libs::PadState &pad)
+    {
+        if (!padByReads || !pad.input)
+            return;
+        g_readClock.inner = pad.input;
+        pad.input = &g_readClock;
     }
 
     void install(Runtime &, bozo::port::Registry &r)
     {
+        if (padByReads)
+            r.registerFunction(0x122720u, padRead); // scePadRead
         r.registerFunction(0x134828u, gameRand); // rand
         r.registerFunction(0x134818u, gameSrand); // srand
         if (traceStream)

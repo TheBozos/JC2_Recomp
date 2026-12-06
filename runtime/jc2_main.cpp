@@ -57,6 +57,8 @@ namespace jc2
     void requestScene(int scene, uint64_t atFrame);
     void installDebugOverrides(bozo::port::Registry &);
     void installIpu(bozo::port::Registry &);
+    void installPadClock(bozo::libs::PadState &);
+    uint32_t padReads();
     void requestBattle(int opponent, uint64_t atFrame, bool group);
     void debugFrame(uint8_t *ram, uint64_t frame);
     void requestStory(int kind, int value, bool set);
@@ -331,7 +333,14 @@ static int run(int argc, char **argv)
     {
         holdAt = windowOptions.captureFrames;
         std::sort(holdAt.begin(), holdAt.end());
-        windowOptions.onCaptured = [&captured](uint64_t frames) { captured.store(frames, std::memory_order_release); };
+        // JC2_CAPTURE_READS=1: each capture's frame with the pad read count (the game holds there, so it is stable).
+        static const bool showReads = std::getenv("JC2_CAPTURE_READS") != nullptr;
+        windowOptions.onCaptured = [&captured](uint64_t frames) {
+            if (showReads)
+                std::fprintf(stderr, "[jc2:capture] frame %llu at pad read %u\n", (unsigned long long)frames,
+                             jc2::padReads());
+            captured.store(frames, std::memory_order_release);
+        };
     }
     bozo::app::FramePacer pacer;
     pacer.setPaced(window);
@@ -343,6 +352,7 @@ static int run(int argc, char **argv)
         host.libraries().pad.input = &devices;
 #endif
     // The port's options in the game's Options page (jc2_menu.cpp): its pad wrapped, the video settings and the way out.
+    jc2::installPadClock(host.libraries().pad);
     jc2::installMenuPad(host.libraries().pad);
     {
         jc2::MenuHost menu;

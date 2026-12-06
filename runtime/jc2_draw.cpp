@@ -338,15 +338,18 @@ namespace jc2
         // picture faded to black by then, black after) while the battle loads: on the PS2 the disc's load outlasts it.
         // The battle's step 0x1A05E0 stops it (0x4B4350) once the load is done; here the load takes a few frames, which
         // cut the swirl at its 33rd, still bright yellow. So the step waits, drawing the swirl's frame, until it is over.
-        // JC2_SWIRL_WAIT=0: the game's own timing.
+        // JC2_SWIRL_WAIT=0: the game's own timing. JC2_SWIRL_WAIT=N: wait while the counter is at most N (the default
+        // 120); a PCSX2 run's load can end the swirl sooner (115 frames into the Water battle's), and a run synced to it
+        // must draw as many swirl frames, each one 8 rand calls (0x4B4530 to 0x4B4958).
         constexpr uint32_t kBattleSwirlStop = 0x001A05E0u;
         constexpr uint32_t kSwirlDraw = 0x004B4420u;
         void battleSwirlStop(uint8_t *ram, R5900Context *ctx, Runtime *rt)
         {
-            static const bool off = [] {
+            static const float waitTo = [] {
                 const char *v = std::getenv("JC2_SWIRL_WAIT");
-                return v && v[0] == '0';
+                return v ? float(std::atof(v)) : 120.0f;
             }();
+            const bool off = waitTo <= 0.0f;
             const uint32_t gp = ctx->r[28].uw[0];
             const uint32_t active = read32(ram, gp - 0x6A10u), counterBits = read32(ram, gp - 0x6A14u);
             float counter;
@@ -354,7 +357,7 @@ namespace jc2
             // The overlay's code as this was read: the stop's call and the swirl's first instruction.
             const bool known = read32(ram, kBattleSwirlStop + 0x14u) == (0x0C000000u | (0x004B4350u >> 2)) &&
                                read32(ram, kSwirlDraw) == 0x27BDFE20u;
-            if (!off && active && known && counter <= 120.0f)
+            if (!off && active && known && counter <= waitTo)
                 if (const auto draw = rt->functions.generated(kSwirlDraw))
                 {
                     draw(ram, ctx, rt);

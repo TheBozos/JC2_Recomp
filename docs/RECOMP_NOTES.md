@@ -2121,9 +2121,39 @@ Test runs: copy a card with tools/cardcopy.sh, not cp -r (the game takes a slot'
   1618 and 3524 in the port's Water Forest run, 3353 and 8483 in PCSX2's (PCSX2's loads take more frames).
 - Matching a reference run: JC2_TRACE_RAND=1 lists the port's seeds; JC2_SRAND=a:b[,c:d] seeds b where the game
   seeds a. PCSX2's seeds come from its RAM through PINE (build/pcsx2c's PCSX2.ini: EnablePINE, slot 28111;
-  tools/pine_log.py OUT 28111 SECONDS 6d6190 4e5b28 logs the frame count and the state; a state's seed is found by
+  build/scratch/tools/pine_log.py OUT 28111 SECONDS 6d6190 4e5b28 logs the frame count and the state; a state's seed is found by
   running the generator back). With JC2_SRAND=1618:3353,3524:8483 the port's Water Forest walk (bt/wb2.pad) meets
   PCSX2's encounter on the same frame, the same enemy; the battle intro within 0.3 of a level. (The two saves' parties
   differ, so the fights part after the intro.)
 - Regression: the throne room and f15 states differ by a few sparkles (6 and 93 pixels), now drawn from the game's
   sequence; reg39 is the new baseline.
+
+## The Water Forest battle synced to PCSX2 (2026-12-06)
+
+- The reference's clock: PCSX2's pad script plays by the game's successful pad reads (the cheat's counter 0xC1010,
+  script frame f on read f - 270), not by frames. The game frame count 0x6D6190 runs about 48 ahead of the reads and
+  stops during loads at a different pace; an older reference log took 0x6D6190 for the reads, which put PCSX2's state
+  switches four frames early. JC2_PAD_CLOCK=reads (runtime/jc2_port.cpp, scePadRead 0x122720 hooked) plays the
+  port's script the same way, so one script drives both.
+- Loads poll the pad for longer in PCSX2. JC2_SRAND=a:b@r also sets the port's read count to PCSX2's r at that
+  srand; JC2_PAD_SYNC=FILE[,FILE] (one per seed: the seed, then "read calls" lines, PCSX2's first read at each count
+  of rand calls since the seed, from a PINE log of 0xC1010 and the rand state) moves the port's read count to PCSX2's
+  at the latest count at or below the port's calls, forward only and by two reads or more (PINE samples a read late).
+  JC2_TRACE_RAND=3 prints each read's count of calls; JC2_DUMP_AT_READ=N:FILE dumps EE RAM on a read;
+  JC2_WATCH=ADDR lists a word's changes by read; JC2_CAPTURE_READS=1 prints each capture's read.
+- Three causes of the divergence, found by matching rand call counts per read and captures side by side:
+  1. The script held UP+LEFT through read 9060; the battle's Command menu opens about read 9011 in PCSX2, so the
+     held press moved the menu's cursor there and not in the port. Read-synced, both take the same command.
+  2. The entry swirl: PCSX2's load ended it at 115 frames, the port's hook (runtime/jc2_draw.cpp) waits for 120.
+     JC2_SWIRL_WAIT=N sets the wait (114 matches this run; 0 turns the hook off). The default stays 120, the swirl's
+     full length.
+  3. Open: PCSX2 runs one more field frame (45 rand calls) after the player's state 3 before the battle starts. The
+     writer of the state word (field object +0x290) is not a plain store in the ELF or the overlays and the field
+     task list runs in the same order on both; worked around with JC2_RAND_SYNC=8483@9441:9486.
+- Command (build/scratch, card bt/rc1/card, script px/w_water.pad):
+  JC2_SWIRL_WAIT=114 JC2_RAND_SYNC=8483@9441:9486 JC2_PAD_SYNC=px/wr_sync1.txt,px/wr_sync.txt
+  JC2_SRAND=3253:3353@3305,8271:8483@8435 JC2_PAD_CLOCK=reads jc2.exe --hidden --card-dir bt/rc1/card --pad-script
+  px/w_water.pad. Every battle rand count from 10406 to 10498 lands on PCSX2's read; the 13 captured pairs show the
+  same turns (px/mos_battle_sbs.png). Positions still differ by an ulp here and there (0x413390D5 against D6).
+- The reference tools (pine_log.py, pine_dump.py: logs and RAM dumps through PCSX2's PINE, one client at a time;
+  pcsx2_run.py --cheat --capture-from) are in build/scratch/tools, not in the repository.
