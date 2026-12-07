@@ -161,7 +161,8 @@ look under its four entries, with **Cheats** and **Quit Game**), or F2 > Video. 
 folder: window size and mode, render scale (the 3D's resolution against the window's), anti-aliasing, texture filtering
 and upscaling, frame rate, and **Widescreen**. Widescreen shows
 a 16:9 picture: the game's view is wider (the cameras cull against the wider frustum, so nothing pops in at the sides),
-the HUD's edge pieces move to the new edges, and menus, dialogue and movies stay centred. `PS2X_WIDESCREEN=1` turns it
+the HUD's edge pieces move to the new edges, and menus, dialogue and movies stay centred. In a window, the window takes the picture's shape: a 4:3 window
+becomes 16:9 at the same height (960x720 to 1280x720) and goes back when widescreen is off; other sizes stay as set. `PS2X_WIDESCREEN=1` turns it
 on from the environment (also for `--hidden` runs, which ignore `video.ini`).
 
 The engine is a BozoEngine release, pinned by version and SHA-256 in `cmake/bozo_engine.json` and fetched into

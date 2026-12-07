@@ -2235,3 +2235,12 @@ The one frame left after the pad and rand syncs (the battle met a field frame ea
   --hidden --card-dir bt/rc1/card --pad-script px/w_water.pad. JC2_LOAD_TRACE=1 lists the delayed reads.
 - Gotcha: with C:/msys64/usr/bin first on PATH in Git Bash, environment variables stop reaching jc2.exe; put only
   C:/msys64/ucrt64/bin on it for runs.
+
+## The window follows widescreen
+
+- `fitWindowToPicture` (runtime/jc2_main.cpp): in windowed mode, a 4:3 size becomes 16:9 at the same height when
+  widescreen is on (960x720 -> 1280x720) and a 16:9 one goes back to 4:3 when it is off. Other shapes, full screen and
+  borderless stay as set. At startup it fits `edited()` before the window opens (video.ini is not rewritten); a switch
+  from Options > Video or F2 is seen in onFrame (shared().applied.widescreen changed) and posted with save.
+- Checked in a shown window (APPDATA on D:, `menu_port.pad` on `s26000_options.state`): start wide 1280x720, on -> off
+  960x720 saved, off -> on 1280x720 saved.

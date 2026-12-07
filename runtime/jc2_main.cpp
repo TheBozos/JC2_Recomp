@@ -32,6 +32,23 @@
 #if defined(__linux__)
 #include <unistd.h>
 #endif
+
+namespace
+{
+    // The window follows the picture: widescreen on, a 4:3 window becomes 16:9 at the same height (960x720 ->
+    // 1280x720); off, a 16:9 one goes back to 4:3. Only in a window, and only from the other aspect: a size the
+    // player chose (any other shape) stays. True when it changed `s`.
+    bool fitWindowToPicture(bozo::app::video::Settings &s)
+    {
+        if (s.mode != bozo::app::video::WindowMode::Windowed || s.width <= 0 || s.height <= 0)
+            return false;
+        const double from = s.widescreen ? 4.0 / 3.0 : 16.0 / 9.0, to = s.widescreen ? 16.0 / 9.0 : 4.0 / 3.0;
+        if (std::abs(double(s.width) / double(s.height) - from) > 0.01)
+            return false;
+        s.width = int(std::lround(s.height * to / 2.0)) * 2;
+        return true;
+    }
+}
 #endif
 
 struct Jc2Overlay
@@ -219,6 +236,7 @@ static int run(int argc, char **argv)
         bozo::app::video::offerWidescreen(true);
         bozo::app::video::loadAtStartup(windowOptions.width, windowOptions.height);
         windowOptions.videoSettings = true;
+        fitWindowToPicture(bozo::app::video::edited()); // video.ini's widescreen with a 4:3 size: opened 16:9
         static bool startWide = bozo::app::video::edited().widescreen;
         startWide = bozo::app::video::edited().widescreen;
         jc2::setWidescreenSource(
@@ -420,6 +438,22 @@ static int run(int argc, char **argv)
         jc2::debugFrame(d.runtime().memory.ram(), f);
 #ifdef JC2_WITH_WINDOW
         pacer.frameEnd();
+        // Widescreen switched (Options > Video or the F2 tab): the window takes the picture's shape.
+        if (window && !windowOptions.hidden)
+        {
+            static int lastWide = -1;
+            const bozo::app::video::Shared shared = bozo::app::video::shared();
+            if (shared.open)
+            {
+                if (lastWide != -1 && lastWide != int(shared.applied.widescreen))
+                {
+                    bozo::app::video::Settings s = shared.applied;
+                    if (fitWindowToPicture(s))
+                        bozo::app::video::post(s, true);
+                }
+                lastWide = int(shared.applied.widescreen);
+            }
+        }
         if (lockstep && std::binary_search(holdAt.begin(), holdAt.end(), f + 1)) // f + 1: the frames ended
         {
             const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
