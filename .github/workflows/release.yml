@@ -1,0 +1,316 @@
+# Build the TMB-style offline launcher distribution on a version tag. The workflow creates a draft; publish it after
+# the player/disc and archive checks in docs/RELEASE_CHECKLIST.md.
+#
+# The linux job makes JC2_Recomp-<version>-linux.tar.gz (the same top folder: the Linux
+# launcher, the code, the libraries' sources; make_release.py --linux) on the oldest supported Ubuntu, so the launcher
+# runs on older glibc. The build job then makes the Windows zips and attaches the Linux archive to the same draft.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The version tag to release (already pushed), e.g. v0.1.0; empty: a test build of the branch'
+        required: false
+        default: ''
+        type: string
+      version:
+        description: 'A test build only: its version (default 0.0.0-test.<run number>)'
+        required: false
+        default: ''
+        type: string
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || (github.event_name == 'push' && github.ref_name || '') }}
+      TEST_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Version from the tag (or a test build's)
+        run: |
+          set -eu
+          if [ -n "$TAG" ]; then
+            echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+            echo "TEST_BUILD=" >> "$GITHUB_ENV"
+          else
+            echo "VERSION=${TEST_VERSION:-0.0.0-test.$GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+            echo "TEST_BUILD=1" >> "$GITHUB_ENV"
+          fi
+          echo "WORK=$RUNNER_TEMP/jc2" >> "$GITHUB_ENV"
+
+      - name: Check out the tag or the branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG != '' && format('refs/tags/{0}', env.TAG) || '' }}
+          persist-credentials: false
+
+      - name: The BozoEngine release cmake/bozo_engine.json pins (SHA-256 checked; the kit reads its library pins)
+        run: cmake -P cmake/bozo_engine_fetch.cmake
+
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: The launcher's build tools and SDL3's video and audio development files
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q cmake ninja-build g++ pkg-config libx11-dev libxext-dev             libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxfixes-dev libxkbcommon-dev libwayland-dev             wayland-protocols libdecor-0-dev libegl-dev libgl-dev libgles-dev libpipewire-0.3-dev libpulse-dev             libasound2-dev libudev-dev libdbus-1-dev libibus-1.0-dev
+
+      - name: Cache the downloads (SDL3, ImGui, the font)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/jc2/downloads
+          key: jc2-linux-downloads-${{ hashFiles('tools/make_build_kit.py', 'tools/make_release.py', 'cmake/bozo_engine.json') }}
+          restore-keys: jc2-linux-downloads-
+
+      - name: Make the Linux release (.tar.gz, .sha256)
+        run: |
+          set -eu
+          if [ -n "$TEST_BUILD" ]; then extra="--allow-missing-changelog"; else extra=""; fi
+          python tools/make_release.py --linux --version "$VERSION" --out "$WORK/release"             --downloads "$WORK/downloads" $extra
+
+      - name: Smoke checks (no game data anywhere)
+        run: |
+          set -eu
+          rel="$WORK/release"
+          name="JC2_Recomp-$VERSION-linux.tar.gz"
+          python tools/make_release.py --verify-zip "$rel/$name"
+          (cd "$rel" && sha256sum -c "$name.sha256")
+          t="$WORK/smoke/Jérôme Games"
+          rm -rf "$t" && mkdir -p "$t/user"
+          tar xzf "$rel/$name" -C "$t"
+          app="$t/JC2_Recomp_Bozo"
+          head -c 1048576 /dev/zero > "$t/not_a_disc.iso"
+          if python3 -I -X utf8 "$app/source/tools/jc2_build.py" --check --disc "$t/not_a_disc.iso" > "$t/check.txt" 2>&1; then
+            cat "$t/check.txt"; echo "::error::jc2_build --check accepted a file of zeros"; exit 1
+          fi
+          cat "$t/check.txt"
+          grep -q "is not an ISO9660 disc image" "$t/check.txt"
+          "$app/jc2-launcher" --version
+          if ! PS2X_USER_DIR="$t/user" "$app/jc2-launcher" --self-check "$t/not_a_disc.iso" --report "$t/self-check.txt"; then
+            cat "$t/self-check.txt"; echo "::error::the launcher's self-check failed"; exit 1
+          fi
+          cat "$t/self-check.txt"
+          grep -q "^version $VERSION$" "$t/self-check.txt"
+          readelf -d "$app/jc2-launcher" | grep NEEDED
+
+      - name: Keep the archive (the run's artifact; the build job attaches it to the draft)
+        uses: actions/upload-artifact@v4
+        with:
+          name: JC2_Recomp-${{ env.VERSION }}-linux
+          path: |
+            ${{ runner.temp }}/jc2/release/JC2_Recomp-${{ env.VERSION }}-linux.tar.gz
+            ${{ runner.temp }}/jc2/release/JC2_Recomp-${{ env.VERSION }}-linux.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  build:
+    if: github.event_name != 'release'
+    needs: linux
+    runs-on: windows-latest
+    timeout-minutes: 150
+    permissions:
+      contents: write # the draft release and its files
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || (github.event_name == 'push' && github.ref_name || '') }}
+      TEST_VERSION: ${{ inputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Version from the tag (or a test build's)
+        run: |
+          set -eu
+          if [ -n "$TAG" ]; then
+            if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+              echo "::error::$TAG is not a version tag (vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-pre)"
+              exit 1
+            fi
+            echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+            echo "TEST_BUILD=" >> "$GITHUB_ENV"
+          else
+            v="${TEST_VERSION:-0.0.0-test.$GITHUB_RUN_NUMBER}"
+            if ! printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+              echo "::error::$v is not a version (MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-pre)"
+              exit 1
+            fi
+            echo "VERSION=$v" >> "$GITHUB_ENV"
+            echo "TEST_BUILD=1" >> "$GITHUB_ENV"
+          fi
+          echo "WORK=$(cygpath -m "$RUNNER_TEMP")/jc2" >> "$GITHUB_ENV"
+
+      - name: Check out the tag or the branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG != '' && format('refs/tags/{0}', env.TAG) || '' }}
+          persist-credentials: false
+
+      - name: The BozoEngine release cmake/bozo_engine.json pins (SHA-256 checked; the kit reads its library pins)
+        run: cmake -P cmake/bozo_engine_fetch.cmake
+
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: The changelog has this version
+        if: env.TEST_BUILD == ''
+        run: python tools/make_release.py --check-changelog --version "$VERSION"
+
+      - name: MSYS2 (pacman, and sh for FFmpeg's configure; the toolchain itself comes from the pins)
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: diffutils
+
+      - name: Cache the downloads (pinned MSYS2 packages, FFmpeg, Python, SDL3, ImGui, MSYS2 sources, the font)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/jc2/downloads
+          key: jc2-bozo-downloads-${{ hashFiles('tools/build_kit_packages.json', 'tools/make_build_kit.py') }}
+          restore-keys: jc2-bozo-downloads-
+
+      - name: Cache the kit's FFmpeg (by the pins and make_build_kit.py)
+        id: ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/jc2/kit/ffmpeg
+            ${{ runner.temp }}/jc2/kit/sources
+            ${{ runner.temp }}/jc2/kit/licenses/ffmpeg
+            ${{ runner.temp }}/jc2/kit/.parts/ffmpeg.json
+          key: jc2-bozo-ffmpeg-${{ hashFiles('tools/build_kit_packages.json', 'tools/make_build_kit.py') }}
+
+      - name: Install the pinned MSYS2 packages (exact files, SHA-256 checked)
+        env:
+          MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: python tools/make_build_kit.py --install-packages --msys "$MSYS2_ROOT" --downloads "$WORK/downloads"
+
+      - name: Build kit (toolchain, Python, SDL3 and ImGui sources, FFmpeg)
+        env:
+          MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+          FFMPEG_CACHED: ${{ steps.ffmpeg.outputs.cache-hit }}
+        run: |
+          set -eu
+          steps="--only toolchain --only python --only deps"
+          if [ "$FFMPEG_CACHED" != true ]; then steps="$steps --only ffmpeg"; fi
+          python tools/make_build_kit.py --out "$WORK/kit" --msys "$MSYS2_ROOT" --downloads "$WORK/downloads" \
+            --work "$WORK/kit-work" $steps --only manifest
+
+      - name: The Linux release (the linux job's), so the notes and the draft carry it
+        uses: actions/download-artifact@v4
+        with:
+          name: JC2_Recomp-${{ env.VERSION }}-linux
+          path: ${{ runner.temp }}/jc2/release
+
+      - name: Make the release (zip, .sha256, sources zip, notes from CHANGELOG.md)
+        env:
+          MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          set -eu
+          if [ -n "$TEST_BUILD" ]; then extra="--allow-missing-changelog"; else extra="--with-sources"; fi
+          python tools/make_release.py --version "$VERSION" --kit "$WORK/kit" --msys "$MSYS2_ROOT" \
+            --out "$WORK/release" --downloads "$WORK/downloads" $extra
+
+      - name: Smoke checks (no game data anywhere)
+        run: |
+          set -eu
+          rel="$WORK/release"
+          name="JC2_Recomp-$VERSION-bozo"
+          # The zip: no game file, the files a release needs; the hashes.
+          python tools/make_release.py --verify-zip "$rel/$name.zip"
+          (cd "$rel" && sha256sum -c "$name.zip.sha256")
+          if [ -z "$TEST_BUILD" ]; then (cd "$rel" && sha256sum -c "$name-sources.zip.sha256"); fi
+          # Unzipped as a player would.
+          t="$WORK/smoke/Jérôme Games"
+          rm -rf "$t" && mkdir -p "$t/user"
+          python -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$rel/$name.zip" "$t"
+          app="$t/JC2_Recomp_Bozo"
+          # A real static C++ link through an accented kit path, without any game data or installed developer tools.
+          "$app/kit/python/python.exe" -I "$app/source/tools/check_toolchain.py" --toolchain "$app/kit/ucrt64" --out "$WORK/compiler-check"
+          head -c 1048576 /dev/zero > "$t/not_a_disc.iso"
+          # jc2_build with the kit's own Python refuses a file that is not a disc.
+          if "$app/kit/python/python.exe" -I -X utf8 "$app/source/tools/jc2_build.py" --check \
+              --disc "$t/not_a_disc.iso" > "$t/check.txt" 2>&1; then
+            cat "$t/check.txt"; echo "::error::jc2_build --check accepted a file of zeros"; exit 1
+          fi
+          cat "$t/check.txt"
+          grep -q "is not an ISO9660 disc image" "$t/check.txt"
+          # The launcher, without a window: its version, the release folder, the changelog, the same disc check.
+          "$app/Jade Cocoon 2 Launcher.exe" --version
+          if ! PS2X_USER_DIR="$t/user" "$app/Jade Cocoon 2 Launcher.exe" --self-check "$t/not_a_disc.iso" \
+              --report "$t/self-check.txt"; then
+            cat "$t/self-check.txt"; echo "::error::the launcher's self-check failed"; exit 1
+          fi
+          cat "$t/self-check.txt"
+          grep -q "^version $VERSION$" "$t/self-check.txt"
+
+      - name: Keep the zips (the run's artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: JC2_Recomp-${{ env.VERSION }}-bozo
+          path: |
+            ${{ runner.temp }}/jc2/release/JC2_Recomp-${{ env.VERSION }}-bozo.zip
+            ${{ runner.temp }}/jc2/release/JC2_Recomp-${{ env.VERSION }}-bozo.zip.sha256
+            ${{ runner.temp }}/jc2/release/JC2_Recomp-${{ env.VERSION }}-bozo-sources.zip
+            ${{ runner.temp }}/jc2/release/JC2_Recomp-${{ env.VERSION }}-bozo-sources.zip.sha256
+            ${{ runner.temp }}/jc2/release/RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Draft GitHub release (never published here; tags only)
+        if: env.TEST_BUILD == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/make_release.py --version "$VERSION" --out "$WORK/release" --publish-only
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## JC2_Recomp $VERSION (BozoEngine)"
+            echo
+            if [ -f "$WORK/release/RELEASE_NOTES.md" ]; then
+              if [ -n "$TEST_BUILD" ]; then
+                echo "A test build: the zip is this run's artifact; no release was made."
+              else
+                echo "A **draft** release was created if every step passed: run docs/RELEASE_CHECKLIST.md on a clean PC, then publish it."
+              fi
+              echo
+              cat "$WORK/release/RELEASE_NOTES.md"
+            else
+              echo "No release was made (see the failed step)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  notify:
+    # The owner published a release: RecompWatcher refreshes its page now instead of at its daily run.
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    env:
+      WATCHER_TOKEN: ${{ secrets.WATCHER_DISPATCH_TOKEN }}
+    steps:
+      - name: Tell RecompWatcher (skipped without the WATCHER_DISPATCH_TOKEN secret)
+        if: env.WATCHER_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ env.WATCHER_TOKEN }}
+        run: gh api repos/TheBozos/RecompWatcher/dispatches -f event_type=project-updated

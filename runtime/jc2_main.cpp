@@ -21,6 +21,12 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <filesystem>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 #ifdef JC2_WITH_WINDOW
 #include "bozo/app/app.h"
 #include "bozo/app/audio_device.h"
@@ -90,7 +96,53 @@ namespace jc2
     void uploadsState(bozo::state::Archive &);
     void installUploads(bozo::libs::Libraries &, uint8_t *ram);
     void reset2D();
+    void setDiscImage(const std::string &path); // jc2_2d.cpp: the fonts' source without extracted disc files
+    void setMeshPack(const std::string &path);  // jc2_meshes.cpp
 } // namespace jc2
+
+namespace
+{
+    // The folder of this executable ("" when unknown).
+    std::filesystem::path executableFolder()
+    {
+#ifdef _WIN32
+        std::wstring buffer(32768, L'\0');
+        const DWORD n = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+        if (n == 0 || n >= buffer.size())
+            return {};
+        buffer.resize(n);
+        return std::filesystem::path(buffer).parent_path();
+#else
+        std::error_code ec;
+        const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", ec);
+        return ec ? std::filesystem::path() : self.parent_path();
+#endif
+    }
+
+    // A game folder staged by tools/jc2_build.py (the release's launcher builds it on the player's PC) holds what the
+    // build's absolute paths name in a developer's tree, beside the executable: the game's ELF (jc2.elf, SLUS_203.09
+    // from the player's disc), the symbol map (jc2_symbols.txt), the mesh pack (jc2_meshes.pack) and the disc image
+    // (disc.iso, or disc_patched.iso with the player's patches). Each is taken from there when present, so the folder
+    // can be moved; --elf, --iso and --symbols still come first. Only a folder the stage step made (jc2_build.json): a developer's
+    // build folder is left as it is. (The other BozoEngine ports' scheme.)
+    void useStagedFolder(bozo::host::FreeOptions &options)
+    {
+        const std::filesystem::path here = executableFolder();
+        std::error_code ec;
+        if (here.empty() || !std::filesystem::exists(here / "jc2_build.json", ec))
+            return;
+        if (std::filesystem::exists(here / "jc2.elf", ec))
+            options.elf = (here / "jc2.elf").string();
+        if (std::filesystem::exists(here / "disc_patched.iso", ec))
+            options.iso = (here / "disc_patched.iso").string();
+        else if (std::filesystem::exists(here / "disc.iso", ec))
+            options.iso = (here / "disc.iso").string();
+        if (std::filesystem::exists(here / "jc2_symbols.txt", ec))
+            options.symbolMap = (here / "jc2_symbols.txt").string();
+        if (std::filesystem::exists(here / "jc2_meshes.pack", ec))
+            jc2::setMeshPack((here / "jc2_meshes.pack").string());
+    }
+}
 
 static int run(int argc, char **argv)
 {
@@ -100,6 +152,7 @@ static int run(int argc, char **argv)
     options.elf = JC2_DEFAULT_ELF;
     options.symbolMap = JC2_SYMBOL_MAP;
     options.iso = JC2_DEFAULT_ISO;
+    useStagedFolder(options); // a release's game folder: jc2.elf, disc.iso, jc2_symbols.txt, jc2_meshes.pack beside it
     bool window = false;
 #ifdef JC2_WITH_WINDOW
     window = true;
@@ -133,6 +186,8 @@ static int run(int argc, char **argv)
             options.elf = argv[++i];
         else if (a == "--iso" && i + 1 < argc)
             options.iso = argv[++i];
+        else if (a == "--symbols" && i + 1 < argc)
+            options.symbolMap = argv[++i];
         else if (a == "--out" && i + 1 < argc)
             options.out = argv[++i];
         else if (a == "--wav" && i + 1 < argc)
@@ -204,6 +259,13 @@ static int run(int argc, char **argv)
             windowOptions.captureFrames.push_back(std::stoull(argv[++i]));
         else if (a == "--quit-after" && i + 1 < argc)
             windowOptions.quitAfterFrames = std::stoull(argv[++i]);
+        else if (a == "--window-size" && i + 1 < argc)
+        {
+            // The window's size (a --hidden run's captures: 1920x1080 for screenshots); a player's video.ini wins.
+            int w = 0, h = 0;
+            if (std::sscanf(argv[++i], "%dx%d", &w, &h) == 2 && w > 0 && h > 0)
+                windowOptions.width = w, windowOptions.height = h;
+        }
         else if (a == "--hidden")
         {
             windowOptions.hidden = true; // a test run: the window never shows, captures read the offscreen picture
@@ -215,12 +277,12 @@ static int run(int argc, char **argv)
         else
         {
             std::fprintf(stderr, "Usage: jc2-headless [--frames N] [--pad-script FILE] [--card-dir DIR] [--elf FILE]\n"
-                                 "                    [--iso FILE] [--out FILE] [--dump-ram FILE] [--profile-io]\n"
+                                 "                    [--iso FILE] [--symbols FILE] [--out FILE] [--dump-ram FILE] [--profile-io]\n"
                                  "                    [--load-state FILE [--load-state-at FRAME]] [--save-state FILE --save-state-at FRAME]\n"
                                  "                    [--scene N [--scene-at FRAME]] [--battle N | --battle-group N [--battle-at FRAME]]\n"
                                  "                    story: [--chapter N] [--story-flag N] [--clear-story-flag N] [--scene-done N]\n"
                                  "                           [--scene-not-done N] [--forest-stage N] [--subarea N] [--open-exits] [--warp X,Z] [--warp-exit] [--poke ADDR,VALUE,FRAME] [--win-battles]\n"
-                                 "                    window: [--hidden (silent too)] [--mute] [--capture-dir DIR --capture-frame N ...] [--quit-after N]\n");
+                                 "                    window: [--hidden (silent too)] [--window-size WxH] [--mute] [--capture-dir DIR --capture-frame N ...] [--quit-after N]\n");
             return a == "--help" ? 0 : 2;
         }
     }
@@ -272,6 +334,7 @@ static int run(int argc, char **argv)
         options.realTime = false; // a test run keeps the EE's clock (below)
 #endif
     options.gameTag = "SLUS-20309";
+    jc2::setDiscImage(options.iso);
     bozo::host::FreeHost host(options);
     bozo::ee::Dispatcher d(host);
     d.setFunctions(jc2_function_table, jc2_function_count, jc2_resume_table, jc2_resume_count);

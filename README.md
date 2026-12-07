@@ -22,6 +22,40 @@ Not an emulator: the game's own MIPS R5900 code, rebuilt as a native program on 
 > |---|---|
 > | `SLUS_203.09` | `fa778a8dcb5a16e8146976fe4ab444856f04c47b` |
 
+## Play (the release)
+
+1. Download `JC2_Recomp-<version>-bozo.zip` from the [releases](https://github.com/TheBozos/JC2_Recomp/releases) and
+   check its SHA-256 against the release page (`Get-FileHash` in PowerShell).
+2. Unzip it anywhere except Program Files (about 15 GB free) and start **Jade Cocoon 2 Launcher.exe**.
+3. Select your disc image of the North American release (`SLUS-20309`: a .iso, or a .bin with its .cue), **Prepare
+   the game** (once: the game is built on your PC from your disc with the bundled tools, offline), then **Play**.
+
+Nothing of the game is in the download. Saves (the memory cards) and settings stay in `%APPDATA%\JC2_Recomp`. The
+launcher offers updates. The video settings (widescreen, resolution, anti-aliasing, full screen) are in the game's
+Options > **Video**, or the settings window (F2).
+
+**Linux.** Download `JC2_Recomp-<version>-linux.tar.gz` and check it (`sha256sum`). It holds the same launcher
+(`jc2-launcher`), the code and the SDL3 and Dear ImGui sources, but no compiler: the game is built with your system's.
+Install GCC, CMake, Ninja, pkg-config, Python 3, FFmpeg (`libavcodec`, `libavutil`), and the X11 or Wayland, OpenGL
+and audio development files; on Debian or Ubuntu:
+
+```bash
+sudo apt install build-essential cmake ninja-build pkg-config python3 libavcodec-dev libavutil-dev libx11-dev \
+  libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxfixes-dev libxkbcommon-dev \
+  libwayland-dev libdecor-0-dev libegl-dev libgl-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev
+```
+
+On Fedora, Arch or openSUSE, **Prepare the game** names the packages when one is missing. Then `tar xzf` it anywhere
+with about 15 GB free, run `JC2_Recomp_Bozo/jc2-launcher`, select your disc image, **Prepare the game**, then **Play**.
+Preparing needs about 3 GB of memory per compiler job: it runs as many as the free memory allows. Saves and settings
+are in `~/.local/share/jc2-recomp`.
+
+[RecompLauncher](https://recomplauncher.com) can install the download too (`recomplauncher.json`). What changed in
+each release: [CHANGELOG.md](CHANGELOG.md). How a release is made: `tools/make_release.py`, `tools/make_build_kit.py`,
+`.github/workflows/release.yml` and [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) (the other BozoEngine
+ports' scheme, adapted from YuGiOh_The_Duelists_Of_The_Roses_Recomp; the launcher in `launcher/`, the build driver
+`tools/jc2_build.py`, which also builds a game folder from a disc image in one command for a developer).
+
 ## Status
 
 **Bring-up, the story plays to the end.** The port builds on [BozoEngine](https://github.com/TheBozos/BozoEngine),
@@ -134,8 +168,6 @@ disc files (game/) ──► tools/jc2_bozo_prepare.py (code spans, entry points
 - `bsdtar` (libarchive) to extract the disc, Python 3
 - A CPU with AVX2
 - Your own copy of `SLUS-20309` (check the hash above)
-- [VP2S_Recomp](https://github.com/TheBozos/VP2S_Recomp) checked out next to this repository (its `tools/wrap_elf.py`
-  wraps the code overlays; `JC2_WRAP_ELF=<path to wrap_elf.py>` points elsewhere)
 
 ## Build and run
 
@@ -153,7 +185,7 @@ build/bozo_game/jc2-headless --frames 600                    # no window (checks
 point of the current field, `--warp-exit` beside a forest level's exit, `--open-exits`), the story (`--chapter`,
 `--story-flag`, `--scene-done`, `--forest-stage`, `--subarea`), the battle launcher (`--battle N`), `--win-battles` (a
 debug cheat: each of your hits takes the enemy's last HP, and your side takes no damage), scripted input
-(`--pad-script`), hidden-window captures (`--hidden`, silent too: reproducible, a capture frame is that frame's picture and the game keeps
+(`--pad-script`), hidden-window captures (`--hidden`, silent too, `--window-size WxH` for their size: reproducible, a capture frame is that frame's picture and the game keeps
 the EE's clock, `JC2_NO_LOCKSTEP=1` to run as a shown window does) and `--mute`.
 
 Video settings: in the game's own Options page (Options > **Video**, drawn in the game's
@@ -222,7 +254,9 @@ scripts/bench_run.sh --alone 60 "JC2 build" cmake --build build/bozo_game -j 4  
 | `recomp/` | The Ghidra function map and the symbol names |
 | `runtime/` | JC2's port code (draws, debug tools, save states, the game window's entry point) |
 | `scripts/` | Disc extraction, the bench lock wrapper |
-| `tools/` | Build-time converters (`jc2_bozo_*.py`, `jc2_mesh_pack.py`) and analysis helpers |
+| `tools/` | Build-time converters (`jc2_bozo_*.py`, `jc2_mesh_pack.py`), the release's build driver (`jc2_build.py`) and packaging (`make_release.py`, `make_build_kit.py`), analysis helpers |
+| `launcher/` | Jade Cocoon 2 Launcher: checks the player's disc, builds the game from it, starts it |
+| `tests/` | The release tools' tests |
 | `docs/` | Bring-up notes, branding |
 | `cmake/` | The BozoEngine release the port builds on (`bozo_engine.json`: version and SHA-256) and its fetch |
 | `BozoEngine/` | The engine (MIT): the pinned release, fetched when configuring, not committed |

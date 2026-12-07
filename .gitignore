@@ -51,3 +51,6 @@ docs/c2c_exchange.md
 
 # Claude Code session state
 .claude/scheduled_tasks.lock
+
+# Python caches (the tools and the release tests)
+__pycache__/

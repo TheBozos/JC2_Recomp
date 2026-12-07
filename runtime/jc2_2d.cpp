@@ -12,6 +12,7 @@
 // quad drawn by the renderer: no GS upload, no packet. The node is still marked uploaded (+0x20 bit 0) by the game's own
 // 0x161380 (it fills the 0x60-byte records the quads read), until that routine's GS transfer is replaced as well.
 #include "jc2_ui.h"
+#include "bozo/libs/cd.h"
 #include "bozo/port.h"
 #include "bozo/render/renderer.h"
 #include <algorithm>
@@ -453,14 +454,13 @@ namespace jc2
 
         std::map<uint32_t, std::vector<uint8_t>> fonts; // resource id -> its TIM2 file
 
-        const std::vector<uint8_t> &diskResource(uint32_t id)
+        // The resource from the extracted disc files (a developer's game/, JC2_GAME_DIR), else from the disc image the game
+        // plays (a release's game folder has only disc.iso: setDiscImage).
+        bool readFromFiles(uint32_t id, std::vector<uint8_t> &out)
         {
-            auto found = fonts.find(id);
-            if (found != fonts.end())
-                return found->second;
-            std::vector<uint8_t> &out = fonts[id];
             const std::string dir = JC2_GAME_DIR;
             uint8_t entry[16] = {};
+            bool read = false;
             if (FILE *loc = std::fopen((dir + "/CDDATA.LOC").c_str(), "rb"))
             {
                 if (std::fseek(loc, static_cast<long>(id) * 16, SEEK_SET) == 0 && std::fread(entry, 1, 16, loc) == 16)
@@ -471,17 +471,52 @@ namespace jc2
                         if (bytes && bytes < 0x1000000u && seek64(data, int64_t(sector) * 2048) == 0)
                         {
                             out.resize(bytes);
-                            if (std::fread(out.data(), 1, bytes, data) != bytes)
-                                out.clear();
+                            read = std::fread(out.data(), 1, bytes, data) == bytes;
                         }
                         std::fclose(data);
                     }
                 }
                 std::fclose(loc);
             }
+            return read;
+        }
+
+        std::string g_discImage;
+
+        bool readFromImage(uint32_t id, std::vector<uint8_t> &out)
+        {
+            bozo::libs::DiscImage disc;
+            std::string error;
+            uint32_t locLbn = 0, locBytes = 0, dataLbn = 0, dataBytes = 0;
+            if (g_discImage.empty() || !disc.open(g_discImage, error) || !disc.findFile("CDDATA.LOC", locLbn, locBytes) ||
+                !disc.findFile("CDDATA.000", dataLbn, dataBytes) || (id + 1) * 16 > locBytes)
+                return false;
+            std::vector<uint8_t> sector(2048);
+            if (!disc.read(locLbn + id * 16 / 2048, 1, sector.data()))
+                return false;
+            const uint8_t *entry = sector.data() + id * 16 % 2048;
+            const uint32_t first = get32(entry + 4), bytes = get32(entry + 8);
+            if (!bytes || bytes >= 0x1000000u)
+                return false;
+            out.resize((bytes + 2047) / 2048 * 2048);
+            if (!disc.read(dataLbn + first, uint32_t(out.size() / 2048), out.data()))
+                return false;
+            out.resize(bytes);
+            return true;
+        }
+
+        const std::vector<uint8_t> &diskResource(uint32_t id)
+        {
+            auto found = fonts.find(id);
+            if (found != fonts.end())
+                return found->second;
+            std::vector<uint8_t> &out = fonts[id];
+            if (!readFromFiles(id, out) && !readFromImage(id, out))
+                out.clear();
             if (out.size() < 0x40 || std::memcmp(out.data(), "TIM2", 4) != 0)
             {
-                std::fprintf(stderr, "[jc2:2d] resource 0x%x: no TIM2 read from %s/CDDATA.000\n", id, dir.c_str());
+                std::fprintf(stderr, "[jc2:2d] resource 0x%x: no TIM2 read from %s/CDDATA.000 or the disc image %s\n", id,
+                             JC2_GAME_DIR, g_discImage.c_str());
                 out.clear();
             }
             return out;
@@ -1256,4 +1291,6 @@ namespace jc2
         r.registerFunction(kDrawNumber, drawNumber);
         r.registerFunction(kDrawBoxFill, drawBoxFill);
     }
+// The disc image the game plays (jc2_main.cpp): the fonts are read from it when there are no extracted disc files.
+void setDiscImage(const std::string &path) { g_discImage = path; }
 } // namespace jc2

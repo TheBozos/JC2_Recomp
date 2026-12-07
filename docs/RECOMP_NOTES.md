@@ -2244,3 +2244,23 @@ The one frame left after the pad and rand syncs (the battle met a field frame ea
   from Options > Video or F2 is seen in onFrame (shared().applied.widescreen changed) and posted with save.
 - Checked in a shown window (APPDATA on D:, `menu_port.pad` on `s26000_options.state`): start wide 1280x720, on -> off
   960x720 saved, off -> on 1280x720 saved.
+
+## Releases: the launcher and the build kit (2026-12-07)
+
+- The other BozoEngine ports' scheme, copied from YuGiOh_The_Duelists_Of_The_Roses_Recomp (0.2.0) and renamed: the
+  player downloads Jade Cocoon 2 Launcher, JC2's source, BozoEngine's and a build kit (Windows: GCC, CMake, Ninja,
+  Python, SDL3 and ImGui sources, a static FFmpeg; Linux: the sources only, the system's compiler). The launcher checks
+  their disc image and runs `tools/jc2_build.py`, which builds the game on their PC: nothing of the game is in the
+  download. `tools/make_release.py` makes the zip (audited for game data), `.github/workflows/release.yml` builds
+  Windows and Linux on a `v*` tag into a draft release, `recomplauncher.json` describes it for RecompLauncher.
+- `jc2_build.py`'s steps: verify (SLUS_203.09's SHA-1, fa778a8d...), extract (SLUS_203.09, SYSTEM.CNF, CDDATA.000,
+  CDDATA.LOC, IRX/*.IRX), configure, tools (bozo-recomp, bozo-externals), recompile (`jc2_generate`,
+  `jc2_overlays_generate`, `jc2_native_audio`: new CMake targets), models (`jc2_meshes_pack`), compile (`jc2`, without a
+  console: `JC2_GUI_SUBSYSTEM`), stage. The game folder: jc2.exe, jc2.elf (SLUS_203.09), jc2_symbols.txt,
+  jc2_meshes.pack, disc.iso (a hard link to the player's image on the same drive, else a copy) and jc2_build.json.
+- The runtime finds those beside its executable when jc2_build.json is there (`useStagedFolder`, jc2_main.cpp), so
+  the folder can move. The fonts were read from game/CDDATA.000 (JC2_GAME_DIR, a build path): without it they are read
+  from the disc image (jc2_2d.cpp, `readFromImage`, BozoEngine's DiscImage). `--symbols` sets the symbol map.
+- The overlays' ELF wrapper was VP2S_Recomp's tools/wrap_elf.py from a checkout beside this one: it is now copied as
+  `tools/vp2s_wrap_elf.py` (MIT, The Bozos), so a release builds alone.
+- The kit's FFmpeg adds the `ipu` decoder and parser (the IPU animations, BozoEngine's IpuStream) to the MPEG-2 one.

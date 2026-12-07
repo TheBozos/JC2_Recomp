@@ -157,13 +157,15 @@ namespace jc2
         };
         std::map<uint32_t, Copy> g_copies;
 
+        std::string g_packPath; // setMeshPack: a release's game folder (jc2_main.cpp)
+
         bool pack()
         {
             if (g_packTried)
                 return g_pack.loaded();
             g_packTried = true;
             const char *env = std::getenv("JC2_MESH_PACK");
-            const std::string path = env && *env ? env : JC2_MESH_PACK;
+            const std::string path = env && *env ? env : !g_packPath.empty() ? g_packPath : JC2_MESH_PACK;
             if (!g_pack.load(path))
             {
                 std::fprintf(stderr, "[jc2:meshes] no mesh pack (%s): %s; tools/jc2_mesh_pack.py makes it\n", path.c_str(),
@@ -4091,6 +4093,7 @@ namespace jc2
         r.registerFunction(kDepthOfField, depthOfField);
         r.registerFunction(kRoomDraw, roomDraw);
     }
+void setMeshPack(const std::string &path) { g_packPath = path; }
 } // namespace jc2
 
 namespace jc2

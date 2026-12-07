@@ -23,6 +23,15 @@ if(NOT BOZO_ENGINE_DIR OR BOZO_ENGINE_DIR STREQUAL "${CMAKE_SOURCE_DIR}/BozoEngi
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/cmake/bozo_engine.json")
 endif()
 option(JC2_WINDOW "Build the SDL3 game window" OFF)
+option(JC2_GUI_SUBSYSTEM "jc2.exe without a console window (the release's build, tools/jc2_build.py)" OFF)
+# The movies' and IPU animations' decoder (libmpeg's and IpuStream's: FFmpeg's mpeg2video and ipu): a minimal static
+# FFmpeg in JC2_FFMPEG_ROOT when there is one (the release build kit's), handed to BozoEngine as BOZO_FFMPEG_ROOT.
+# Without it the system's FFmpeg through pkg-config (MSYS2's: its DLLs on the PATH).
+set(JC2_FFMPEG_ROOT "" CACHE PATH "Minimal static FFmpeg (the build kit's: include/, lib/)")
+if(JC2_FFMPEG_ROOT AND EXISTS "${JC2_FFMPEG_ROOT}/lib/libavcodec.a")
+  set(BOZO_FFMPEG_ROOT "${JC2_FFMPEG_ROOT}" CACHE PATH "FFmpeg folder (include/, lib/) for libmpeg's decoder" FORCE)
+  message(STATUS "Jade Cocoon 2: the movies' FFmpeg from ${JC2_FFMPEG_ROOT} (static)")
+endif()
 set(BOZO_APP ${JC2_WINDOW} CACHE BOOL "" FORCE)
 set(BOZO_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 add_subdirectory("${BOZO_ENGINE_DIR}" BozoEngine)
@@ -86,9 +95,10 @@ endforeach()
 add_custom_command(OUTPUT ${jc2_overlay_sources}
   COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/jc2_bozo_overlays.py ${CMAKE_SOURCE_DIR} ${jc2_overlay_gen}
           ${JC2_GAME_DIR} $<TARGET_FILE:bozo-recomp> ${jc2_gen}/jc2_externals.txt 32
-  DEPENDS bozo-recomp tools/jc2_bozo_overlays.py tools/find_overlays.py tools/wrap_overlay.py tools/overlay_functions.py
+  DEPENDS bozo-recomp tools/jc2_bozo_overlays.py tools/find_overlays.py tools/wrap_overlay.py tools/vp2s_wrap_elf.py tools/overlay_functions.py
           ${jc2_gen}/jc2_externals.txt ${JC2_GAME_DIR}/CDDATA.000
   COMMENT "Compiling JC2's code overlays (bozo-recomp, one image per module)")
+add_custom_target(jc2_overlays_generate DEPENDS ${jc2_overlay_sources})
 add_library(jc2_overlays STATIC ${jc2_overlay_sources})
 target_link_libraries(jc2_overlays PUBLIC bozo_runtime_headers)
 target_include_directories(jc2_overlays PRIVATE ${jc2_overlay_gen}/gen)
@@ -108,6 +118,7 @@ add_custom_command(OUTPUT ${jc2_audio_sources} ${jc2_audio_gen}/jc2_audio_module
   DEPENDS ${jc2_audio_inputs} tools/jc2_bozo_audio.py
           ${BOZO_ENGINE_DIR}/tools/native_irx/relocate.py ${BOZO_ENGINE_DIR}/tools/native_irx/recompile.py
   COMMENT "Compiling JC2's sound driver modules offline (strict mode)")
+add_custom_target(jc2_native_audio DEPENDS ${jc2_audio_gen}/jc2_audio_modules.h)
 add_library(jc2_audio_code OBJECT ${jc2_audio_sources})
 target_link_libraries(jc2_audio_code PRIVATE bozo_runtime_headers)
 target_compile_options(jc2_audio_code PRIVATE -O1 -w)
@@ -142,6 +153,10 @@ if(JC2_WINDOW)
     JC2_DEFAULT_ELF="${JC2_GAME_DIR}/SLUS_203.09" JC2_GAME_DIR="${JC2_GAME_DIR}" JC2_DEFAULT_ISO="${JC2_ISO}" JC2_SYMBOL_MAP="${jc2_symbols}" JC2_MESH_PACK="${jc2_mesh_pack}")
   if(MINGW)
     target_link_options(jc2 PRIVATE -static -Wl,--stack,268435456)
+  endif()
+  if(JC2_GUI_SUBSYSTEM)
+    # The release's build (tools/jc2_build.py): no console window (the launcher starts it).
+    set_target_properties(jc2 PROPERTIES WIN32_EXECUTABLE TRUE)
   endif()
   if(WIN32)
     # The window's icon and version information (runtime/app/jc2.rc; the icon from docs/branding/make_logo.py).

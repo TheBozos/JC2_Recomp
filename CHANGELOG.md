@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes for players. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-07
+
+The first release: Jade Cocoon 2 (USA, SLUS-20309) as a native PC game, built on your PC from your own disc by
+Jade Cocoon 2 Launcher. Nothing of the game is in the download.
+
+### Added
+- The whole story, from the intro to the ending credits: the hub, the Arena, the four Forests, the Forest of Darkness's
+  dungeons, Lilith's Lair and Levant.
+- Battles, the field menu, the shop, the Warehouse, memory card saves (save at the hub, Continue from the title).
+- The movies, the voices and the game's own music driver.
+- Widescreen (16:9): a wider view, the HUD at the picture's edges, the window 16:9 too.
+- Higher internal resolution, anti-aliasing, texture smoothing, full screen or borderless (the game's Options >
+  Video, or F2).
+- Options > Cheats, and Quit Game.
+
+### Known issues
+- Some effects are still being ported; a few forest effects may differ from the PS2 (the rain's puddle rings are too
+  bright).
