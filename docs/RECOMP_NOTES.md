@@ -2147,9 +2147,9 @@ Test runs: copy a card with tools/cardcopy.sh, not cp -r (the game takes a slot'
   2. The entry swirl: PCSX2's load ended it at 115 frames, the port's hook (runtime/jc2_draw.cpp) waits for 120.
      JC2_SWIRL_WAIT=N sets the wait (114 matches this run; 0 turns the hook off). The default stays 120, the swirl's
      full length.
-  3. Open: PCSX2 runs one more field frame (45 rand calls) after the player's state 3 before the battle starts. The
-     writer of the state word (field object +0x290) is not a plain store in the ELF or the overlays and the field
-     task list runs in the same order on both; worked around with JC2_RAND_SYNC=8483@9441:9486.
+  3. PCSX2 runs one more field frame (45 rand calls) after the player's state 3 before the battle starts. Worked
+     around with JC2_RAND_SYNC=8483@9441:9486 at first; found since: the wandering enemy started 8 frames early
+     (the next section), and JC2_LOAD_SYNC replaces the workaround.
 - Command (build/scratch, card bt/rc1/card, script px/w_water.pad):
   JC2_SWIRL_WAIT=114 JC2_RAND_SYNC=8483@9441:9486 JC2_PAD_SYNC=px/wr_sync1.txt,px/wr_sync.txt
   JC2_SRAND=3253:3353@3305,8271:8483@8435 JC2_PAD_CLOCK=reads jc2.exe --hidden --card-dir bt/rc1/card --pad-script
@@ -2157,3 +2157,46 @@ Test runs: copy a card with tools/cardcopy.sh, not cp -r (the game takes a slot'
   same turns (px/mos_battle_sbs.png). Positions still differ by an ulp here and there (0x413390D5 against D6).
 - The reference tools (pine_log.py, pine_dump.py: logs and RAM dumps through PCSX2's PINE, one client at a time;
   pcsx2_run.py --cheat --capture-from) are in build/scratch/tools, not in the repository.
+
+## The Water Forest's loads as long as PCSX2's (2026-12-07)
+
+The one frame left after the pad and rand syncs (the battle met a field frame early) came from a disc load.
+
+- **Who meets whom**: the player's region (field object +0x280's record, region id at +0x12) is set by 0x17C1F0
+  (via 0x17C3A0): it tests the step from the last position to the new one against six circles (entries at
+  *(0x878310 + 4i), count 0x6C4808; a quadratic, its roots in [0, 1]). Region 3 is the wandering enemy (entry
+  0x1E8F610: centre at +0x10, radius +0x20 plus the record's +4). The player's walk matched PCSX2 bit for bit; the
+  enemy's did not: it walked PCSX2's exact path, 8 reads early (its first step on read 8485, PCSX2's on 8493).
+- **Why**: after read 8475 the field waits for one disc request (137 sectors at 0xF13EC, its map) before anything
+  in it updates. The game's request slots are 0x6CC770 + 0x40 i (the request at +0xC, its sector at +0x10, its
+  state at +0x3C: 3 while the drive reads, 7 when the CD thread hands it over through 0x150340). The port's request
+  took 3 reads, PCSX2's 11. PCSX2 takes about 6 reads even for one sector: its sceCdRead seeks first (about 100 ms),
+  BozoEngine's charges the sectors only (kSectorCycles, the same rate as PCSX2's). No rand is drawn while the field
+  waits, so JC2_PAD_SYNC had nothing to catch up on.
+- **Not the fix**: moving the read clock on when the load ends lines the enemy up but puts the field's own timers 8
+  reads late (the region word 0x1E2D040's change at read 8576 counts frames from read 8475, whatever the load took).
+  A seek added to BozoEngine's sceCdRead (100 ms when a read does not follow the last) gave loads close to PCSX2's
+  but not equal (a 35-sector read 6 reads against PCSX2's 3: PCSX2 seeks shorter nearby), hung the boot, and is an
+  engine choice (its timing was settled against another port's captures); not kept.
+- **JC2_LOAD_SYNC=FILE** (runtime/jc2_port.cpp): sceCdRead (0x124BD0) is overridden; a read of a sector the file
+  lists, from 8 reads before PCSX2's start to its end, gets the drive's end (CdState::readEnd, which sceCdSync waits
+  for) and its callback's deadline moved to the field before PCSX2's end. The game's own CD thread then hands the
+  request over on PCSX2's read. The file's lines are "sector start end" (hex, then reads), made by
+  build/scratch/tools/cd_sync.py from a pine_log.py log of 0xC1010, 0x6CE784, 0x6CC780, 0x6CC784, 0x6CC7AC; only
+  the loads from read 8400 are listed (px/wr_load.txt): the earlier ones are already lined up by JC2_PAD_SYNC's rand
+  counts, and syncing them too moved the menu's inputs.
+- **JC2_PAD_DIGITAL=1**: the sticks stay centred. PCSX2's cheat pad has digital buttons only; BozoEngine's script
+  player pushes the left stick to its end with the D-pad, which the game's stick-hold tracker (0x8780B0, a byte
+  under 65 or from 192) counts as held.
+- **Result**: the enemy and the player match PCSX2 read for read from read 8475; region 3 is met on read 8736 as in
+  PCSX2; every rand count of the battle lands on PCSX2's read without JC2_RAND_SYNC. In the entry swirl (reads
+  8742-8851) 42 counts land one read after PCSX2's log (the old workaround had 47 one read before it): PINE samples
+  the read counter a read late at times, so this stretch cannot tell which is exact.
+- **Rounding**: with BozoEngine's own FPU and VU0 rounding the positions differ from PCSX2's by an ulp here and there
+  (0x4167AA79 against 78). A test build with PCSX2's settings (FPU chop, the FPU divider nearest, VU0 chop: PCSX2.ini
+  of build/pcsx2c) matched bit for bit, but that is an engine choice; the timing above does not depend on it.
+- Command (build/scratch): JC2_LOAD_SYNC=px/wr_load.txt JC2_PAD_DIGITAL=1 JC2_SWIRL_WAIT=114
+  JC2_PAD_SYNC=px/wr_sync1.txt,px/wr_sync.txt JC2_SRAND=3253:3353@3305,8271:8483@8435 JC2_PAD_CLOCK=reads jc2.exe
+  --hidden --card-dir bt/rc1/card --pad-script px/w_water.pad. JC2_LOAD_TRACE=1 lists the delayed reads.
+- Gotcha: with C:/msys64/usr/bin first on PATH in Git Bash, environment variables stop reaching jc2.exe; put only
+  C:/msys64/ucrt64/bin on it for runs.

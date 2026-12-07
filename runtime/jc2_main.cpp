@@ -58,6 +58,7 @@ namespace jc2
     void installDebugOverrides(bozo::port::Registry &);
     void installIpu(bozo::port::Registry &);
     void installPadClock(bozo::libs::PadState &);
+    void installLoadSync(bozo::libs::Libraries &);
     uint32_t padReads();
     void requestBattle(int opponent, uint64_t atFrame, bool group);
     void debugFrame(uint8_t *ram, uint64_t frame);
@@ -279,6 +280,7 @@ static int run(int argc, char **argv)
     // pointer right after asking for it and counts on the read's callback setting it later (otherwise the menu's
     // records land in a zero-size block and the save loaded there fails its check).
     host.libraries().cd.timedCompletion = true;
+    jc2::installLoadSync(host.libraries());
     // Save states: JC2's own part (the engine saves its runtime, libraries and host).
     host.stateSections()->add({"jc2",
                                [&](bozo::state::Archive &a) {

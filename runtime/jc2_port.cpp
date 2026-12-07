@@ -448,6 +448,11 @@ namespace jc2
         void read(uint32_t, int player, bozo::libs::PadInputState &out) override
         {
             inner->read(reads + 270u, player, out);
+            // JC2_PAD_DIGITAL=1: the sticks left centred, as PCSX2's cheat pad (digital buttons only) leaves them;
+            // BozoEngine's script player pushes the left stick to its end with the D-pad, which the game's stick-hold
+            // tracker (0x8780B0, a byte under 65 or from 192) counts as held.
+            if (digital)
+                out.lx = out.ly = out.rx = out.ry = 0x80;
             for (const auto &h : holds)
                 if (g_seed == h[0] && g_sinceSeed >= h[1] && g_sinceSeed < h[2])
                 {
@@ -456,6 +461,7 @@ namespace jc2
                     out.pressure = {};
                 }
         }
+        const bool digital = std::getenv("JC2_PAD_DIGITAL") != nullptr;
         void rumble(int player, bool small, uint8_t large) override { inner->rumble(player, small, large); }
     };
     ReadClock g_readClock;
@@ -523,6 +529,73 @@ namespace jc2
         }
     }
 
+    // JC2_LOAD_SYNC=FILE: the game's disc requests take longer in PCSX2, whose sceCdRead seeks first (about 100 ms a
+    // read; the port's drive charges the sectors only). Nothing draws rand while the field waits on one, so
+    // JC2_PAD_SYNC has no count to catch up on: the Water Forest's map (137 sectors at 0xF13EC: 3 reads in the port,
+    // 11 in PCSX2) let the field start 8 frames early, its wandering enemy setting off 8 reads before PCSX2's while
+    // the field's own timers kept their frames (moving the read clock on instead put those 8 reads late). The file: a
+    // line "sector start end" (sector in hex, reads in decimal) a request PCSX2 made, the reads on which it saw its
+    // slot's state (0x6CC7AC, 3 while the drive reads) become 3 and leave it (build/scratch/tools/cd_sync.py over a
+    // pine_log.py log of 0xC1010, 0x6CE784, 0x6CC780, 0x6CC784, 0x6CC7AC). A sceCdRead of such a sector, from 8 reads
+    // before PCSX2's start to its end, ends no sooner than the field before PCSX2's end (the drive's readEnd, which
+    // sceCdSync waits for, and its callback's deadline): the game's CD thread then hands the request over on
+    // PCSX2's read.
+    struct LoadSync
+    {
+        uint32_t sector, start, end;
+        bool used = false;
+    };
+    std::vector<LoadSync> g_loadSync = [] {
+        std::vector<LoadSync> v;
+        const char *path = std::getenv("JC2_LOAD_SYNC");
+        if (FILE *f = path ? std::fopen(path, "r") : nullptr)
+        {
+            unsigned s = 0, a = 0, b = 0;
+            while (std::fscanf(f, "%x %u %u", &s, &a, &b) == 3)
+                v.push_back({s, a, b});
+            std::fclose(f);
+        }
+        return v;
+    }();
+    constexpr uint32_t kCdRead = 0x124BD0u; // sceCdRead
+    constexpr uint64_t kFieldCycles = 4920120; // EE cycles a field (294,912,000 / 59.94)
+    bozo::libs::Libraries *g_loadLibs = nullptr;
+    void cdRead(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+    {
+        const uint32_t lbn = ctx->r[4].uw[0], n = ctx->r[5].uw[0], ra = ctx->r[31].uw[0];
+        bozo::port::callLibrary(rt, ctx, kCdRead);
+        ctx->pc = ra;
+        if (!g_loadLibs || !ctx->r[2].uw[0])
+            return;
+        const uint32_t reads = g_readClock.reads;
+        for (LoadSync &l : g_loadSync)
+            if (!l.used && l.sector == lbn && reads + 8u >= l.start && reads + 1u < l.end)
+            {
+                l.used = true;
+                bozo::libs::CdState &cd = g_loadLibs->cd;
+                const uint64_t want = uint64_t(l.end - 1u - reads) * kFieldCycles,
+                               drive = uint64_t(n) * bozo::libs::kSectorCycles;
+                if (want > drive)
+                {
+                    cd.readEnd += want - drive;
+                    if (cd.callback && g_loadLibs->dispatcher())
+                    {
+                        bozo::ee::QueuedHandler h;
+                        h.kind = bozo::ee::kInvokeLibraryCall;
+                        h.pc = cd.callback;
+                        h.gp = cd.callbackGp;
+                        h.sp = cd.callbackStack;
+                        h.a[0] = 1; // SCECdFuncRead
+                        g_loadLibs->dispatcher()->kernel().scheduleDeadline(bozo::libs::kReadDoneKey, cd.readEnd, h);
+                    }
+                }
+                if (traceRand || std::getenv("JC2_LOAD_TRACE"))
+                    std::fprintf(stderr, "[jc2:load] sector %x (%u) on read %u: the drive ends %llu fields on, for PCSX2's %u\n",
+                                 lbn, n, reads, (unsigned long long)(std::max(want, drive) / kFieldCycles), l.end);
+                break;
+            }
+    }
+
     void padRead(uint8_t *ram, R5900Context *ctx, Runtime *rt)
     {
         const uint32_t port = ctx->r[4].uw[0], slot = ctx->r[5].uw[0], ra = ctx->r[31].uw[0];
@@ -588,6 +661,7 @@ namespace jc2
     }
     uint32_t padReads() { return g_readClock.reads; }
     void shiftPadReads(int32_t by) { g_readClock.reads += uint32_t(by); }
+    void installLoadSync(bozo::libs::Libraries &l) { g_loadLibs = &l; }
     void installPadClock(bozo::libs::PadState &pad)
     {
         if (!padByReads || !pad.input)
@@ -598,6 +672,8 @@ namespace jc2
 
     void install(Runtime &, bozo::port::Registry &r)
     {
+        if (!g_loadSync.empty())
+            r.registerFunction(0x124bd0u, cdRead); // sceCdRead: a load as long as PCSX2's
         if (padByReads)
             r.registerFunction(0x122720u, padRead); // scePadRead
         r.registerFunction(0x134828u, gameRand); // rand
