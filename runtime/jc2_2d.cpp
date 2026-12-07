@@ -867,13 +867,29 @@ namespace jc2
             {
                 Box &g = it->second;
                 g.x0 = std::min(g.x0, boxes[i].x0), g.x1 = std::max(g.x1, boxes[i].x1);
+                g.y0 = std::min(g.y0, boxes[i].y0), g.y1 = std::max(g.y1, boxes[i].y1);
             }
         }
+        static const bool traceGroups = std::getenv("JC2_TRACE_WIDE_HUD") != nullptr;
+        static uint32_t traceFrame = 0;
+        if (traceGroups && traceFrame++ % 300u == 0u)
+            for (const auto &[r, g] : groups)
+                std::fprintf(stderr, "[jc2:wide] frame %u group x %.0f..%.0f y %.0f..%.0f\n", traceFrame - 1, g.x0, g.x1,
+                             g.y0, g.y1);
         for (size_t i = 0; i < quads.size(); ++i)
         {
             const Box &g = groups[root(i)];
             const float centre = (g.x0 + g.x1) / 2.0f;
-            const float shift = g.x1 - g.x0 > 400.0f ? 0.0f : centre < 640.0f / 3.0f ? -kSide : centre > 1280.0f / 3.0f ? kSide : 0.0f;
+            // A group reaching one edge (within 48 px) and not the other goes to that edge whatever its width (the
+            // battle's party panel, 217..648: Command, the gauges and the party's hexes); otherwise one no wider than
+            // 400 goes by its centre's third. A group across both edges (a dialogue box) stays.
+            constexpr float kEdge = 48.0f;
+            const bool left = g.x0 < kEdge, right = g.x1 > 640.0f - kEdge;
+            const float shift = left != right ? (left ? -kSide : kSide)
+                                : left || g.x1 - g.x0 > 400.0f ? 0.0f
+                                : centre < 640.0f / 3.0f       ? -kSide
+                                : centre > 1280.0f / 3.0f      ? kSide
+                                                               : 0.0f;
             if (shift != 0.0f)
                 for (auto &p : quads[i].v)
                     p.x += shift;

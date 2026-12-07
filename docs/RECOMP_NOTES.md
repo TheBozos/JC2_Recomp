@@ -1391,6 +1391,10 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
 - **2D**: untextured boxes across the whole 640 (dimming, bars) span the picture. Otherwise, when no full-width picture
   or box is drawn, the quads are grouped by touching (6 px) and a group no wider than 400 moves 106.7 px to its side
   (centre in the left or right third); groups in the middle stay. `JC2_WIDE_HUD=0` keeps all 2D centred.
+  Since 2026-12-07 a group reaching one edge (within 48 px) and not the other goes to that edge whatever its width:
+  the battle's party panel (Command, SHIELD, the gauges and the party's hexes) is one group 217..648, which the 400 px
+  limit kept centred, 107 px short of the right edge while the enemy panel sat at the left one. The field menu's top
+  panel (18..625, both edges) and the travel choice stay centred as before. `JC2_TRACE_WIDE_HUD=1` lists the groups.
 - Checked headless at 4:3 and 16:9 (`build/scratch/wide.sh`): the Wind and Fire Forests (the sides drawn, the area name
   at the left edge, no seam at the 4:3 edges from the depth of field or the heat haze), a battle (the arena's side
   rings drawn, "Command" at the right edge), the field menu (portrait and Reputation left, the yen right, the command

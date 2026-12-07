@@ -91,7 +91,7 @@ credits:
 | ![Cure's soul in the dark Water forest](docs/screenshots/dark-water-cure.png) | ![Wu's battle in the dark Fire forest](docs/screenshots/dark-fire-wu-battle.png) | ![The ending credits](docs/screenshots/ending-credits.png) |
 
 
-Widescreen (16:9): a battle with the arena's sides in view, and the field menu with its edge pieces at the new edges:
+Widescreen (16:9): a Wind Forest battle with the enemy and party panels at the new edges, and the field menu with its edge pieces at the new edges:
 
 | | |
 |---|---|
