@@ -823,6 +823,11 @@ options that set it (`runtime/jc2_debug.cpp`), to reach later content without pl
   grey-white); gsPicture applies it now. The PS2's trails look dotted: ribbons 1 to 2 pixels wide at 640 x 448.
   Same survey: the Earth Forest's spores (Groundwork 1) and Nico's glow match PCSX2 (127 spores in both frames, the
   same light per spore within 15%), as does the Fire Forest's heat haze.
+  Stage sweep against PCSX2 (both teleported, port frame 5600 / PCSX2 read 6600, both scaled to 320 x 240, mean
+  |difference| out of 255): Water 2.49, Fire 2.92, Dark Wind 2.79, Dark Water 2.53, Dark Fire 2.39, Dark Earth 2.19,
+  Lilith-Nest 2 2.35, Groundwork 3.56, the Wind Forest's first battle 3.60 (both met it on the same frame). The worst
+  cells are the minimap's and the scattered effects' (sparks at other places of their random paths), not a missing
+  draw. `build/scratch/tools/cmp_stage.sh NAME SCENE STAGE` and `cellcmp.py` redo it.
 - Towns and battles (same survey; Arena route for D001, the two battle states): mode 0x10 in the Room of Life (49)
   and the Jade Throne Room (50) from 0x422A9C, mode 0x1000 in the Training Forest (44) from 0x47C118, none in the
   battles. Translated: path 0xC50 (mode 0x10: (x, y, z, size), colour; path 0x1240's camera-facing quad, not turned)
