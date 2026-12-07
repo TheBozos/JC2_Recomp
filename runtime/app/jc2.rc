@@ -4,8 +4,8 @@
 1 ICON "jc2.ico"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION 0,1,1,0
+PRODUCTVERSION 0,1,1,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -17,8 +17,8 @@ BEGIN
             VALUE "ProductName", "Jade Cocoon 2 (JC2_Recomp, a native PC port)"
             VALUE "InternalName", "jc2"
             VALUE "OriginalFilename", "jc2.exe"
-            VALUE "FileVersion", "0.1.0.0"
-            VALUE "ProductVersion", "0.1.0.0"
+            VALUE "FileVersion", "0.1.1.0"
+            VALUE "ProductVersion", "0.1.1.0"
         END
     END
     BLOCK "VarFileInfo"

@@ -2264,3 +2264,15 @@ The one frame left after the pad and rand syncs (the battle met a field frame ea
 - The overlays' ELF wrapper was VP2S_Recomp's tools/wrap_elf.py from a checkout beside this one: it is now copied as
   `tools/vp2s_wrap_elf.py` (MIT, The Bozos), so a release builds alone.
 - The kit's FFmpeg adds the `ipu` decoder and parser (the IPU animations, BozoEngine's IpuStream) to the MPEG-2 one.
+
+## The New Game's warp-in was white: the depth of field's mask (2026-12-07, 0.1.1)
+After the opening movie, Levant warps into the Lounge under the depth of field (0x494200: strength 1.35, mask 34 of
+128 outside the focus band) while the room fades in from black. The port drew it white with green and cyan blotches
+(frames 8280 to 8550 of `build/scratch/bt/ng.pad`); PCSX2 (`build/scratch/px/ngw`, cheat pad, about 1,300 frames
+behind) shows the dark fade-in with a soft blur, and JC2_DOF=0 gave the same dark picture without the blur.
+The cause was in BozoEngine's shader: an image's alpha (`ImageProcessing::alphaSource`, the mask in aux image 1) scaled
+only the stored alpha, at the end. With `setGsAlphaArithmetic` on, Blend::Alpha premultiplies the colour by the draw's
+own alpha (1.0) and blends ONE, ONE_MINUS_SRC_ALPHA: each of the six passes made shift(C) + 0.73 C. The mask now scales
+As before the shader-side blends (BozoEngine#265, release 0.7.37). The regression states are unchanged (reg41, reg42:
+f15 differs by one sparkle, 57 pixels within 5 levels), and the JC2 build on 0.7.36 plus the fix gives the same
+pictures as 0.7.22 in a field run from a card and a battle (--battle 19 from s25000).

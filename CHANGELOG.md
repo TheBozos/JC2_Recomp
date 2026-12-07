@@ -4,6 +4,13 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-07
+
+### Fixed
+- New Game: the scene right after the opening movie (Levant warping into the Lounge) was blindingly white with green
+  and cyan blotches. It now fades in from dark with a soft blur, as on the PS2. The fix is in the engine's depth of field
+  (the blur), so any other scene that uses it is fixed too.
+
 ## [0.1.0] - 2026-12-07
 
 The first release: Jade Cocoon 2 (USA, SLUS-20309) as a native PC game, built on your PC from your own disc by
