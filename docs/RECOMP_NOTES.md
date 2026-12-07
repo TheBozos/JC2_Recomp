@@ -817,6 +817,12 @@ options that set it (`runtime/jc2_debug.cpp`), to reach later content without pl
   stretched by 2.14393 for the turn) and path 0x1C30 (mode 0x80: colour, a direction t, (x, y, z, width); a ribbon,
   p +- (VU 27 x t) width, one strip a batch). Lilith's Nest's fireflies: spinning sparks (0x20) with ribbon trails
   (0x80), additive (ALPHA 0x48: Cs As + Cd), fading in after arrival.
+  Compared with PCSX2 (2026-12-07, both teleported to Lilith-Nest 2): the trails sample the right half of the
+  sparks' 64-wide 4-bit page with CSA 1, a violet palette. The game's TEX0 (0x14EBD0) takes CSA from the record's
+  +0x48 (bits 6-11 plus 12-21), not from its +0x20 (CSA 0: the sparks' blue-white palette, which drew the trails
+  grey-white); gsPicture applies it now. The PS2's trails look dotted: ribbons 1 to 2 pixels wide at 640 x 448.
+  Same survey: the Earth Forest's spores (Groundwork 1) and Nico's glow match PCSX2 (127 spores in both frames, the
+  same light per spore within 15%), as does the Fire Forest's heat haze.
 - Towns and battles (same survey; Arena route for D001, the two battle states): mode 0x10 in the Room of Life (49)
   and the Jade Throne Room (50) from 0x422A9C, mode 0x1000 in the Training Forest (44) from 0x47C118, none in the
   battles. Translated: path 0xC50 (mode 0x10: (x, y, z, size), colour; path 0x1240's camera-facing quad, not turned)

@@ -2357,7 +2357,17 @@ namespace jc2
         {
             if (record < 0x100000u || record + 0x60u > 0x2000000u || g_uploads.empty())
                 return nullptr;
-            const uint64_t tex0 = r64(ram, record + 0x20);
+            uint64_t tex0 = r64(ram, record + 0x20);
+            // A 4-bit picture's palette: the game's TEX0 (0x14EBD0) takes CSA from the record's +0x48 bits 6-11 plus
+            // bits 12-21, not from +0x20's (Lilith's Nest's firefly trails: CSA 1, the violet palette beside the
+            // sparks' blue-white one). Beyond 16 the CBP moves too: not seen, left as is.
+            if (((tex0 >> 20) & 0x3Fu) == 0x14u)
+            {
+                const uint64_t f = r64(ram, record + 0x48);
+                const uint32_t index = uint32_t((f >> 6) & 0x3Fu) + uint32_t((f >> 12) & 0x3FFu);
+                if (index < 16u)
+                    tex0 = (tex0 & ~(0x1Full << 56)) | uint64_t(index) << 56;
+            }
             const uint32_t place = r32(ram, record + 0x10), size = r32(ram, record + 0x14);
             const uint32_t px = place & 0xFFFFu, py = place >> 16, w = size & 0xFFFFu, h = size >> 16;
             GsPicture &g = g_gsPictures[record];
