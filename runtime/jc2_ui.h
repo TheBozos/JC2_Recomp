@@ -35,6 +35,7 @@ namespace jc2::ui
         int32_t x = 0, y = 0, w = 0, h = 0;
         uint32_t colours[4] = {0x42345B80u, 0x130E1A80u, 0x42345B80u, 0x130E1A80u};
         uint32_t mod = 0x80808080u, layer = 29;
+        int32_t animW = -1, animH = -1; // the box's opening animation: its size this frame (-1: at rest)
     };
 
     // Called for each of the game's draws of the frame, before it is drawn: may change it; false drops it.

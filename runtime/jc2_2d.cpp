@@ -674,8 +674,23 @@ namespace jc2
                           r = static_cast<int32_t>(r32(ram, style + 0xAC)), b = static_cast<int32_t>(r32(ram, style + 0xB0));
             if (l < 0)
                 return;
-            const float x0 = static_cast<float>(a.x + l), y0 = static_cast<float>(a.y + t);
-            const float x1 = x0 + static_cast<float>(a.w - l - r), y1 = y0 + static_cast<float>(a.h - t - b);
+            // While the box opens or closes (+0x30/+0x34 not -1) the fill is scaled as its frame is: the inset and
+            // the far side each times the animated size over the full one, truncated (0x167270, 0x13D428).
+            int32_t fl = l, ft = t, fw = a.w - l - r, fh = a.h - t - b;
+            if (a.animW != -1 && a.w)
+            {
+                const float k = float(a.animW) / float(a.w);
+                const int32_t far = int32_t(float(l + fw) * k);
+                fl = int32_t(float(l) * k), fw = far - fl;
+            }
+            if (a.animH != -1 && a.h)
+            {
+                const float k = float(a.animH) / float(a.h);
+                const int32_t far = int32_t(float(t + fh) * k);
+                ft = int32_t(float(t) * k), fh = far - ft;
+            }
+            const float x0 = static_cast<float>(a.x + fl), y0 = static_cast<float>(a.y + ft);
+            const float x1 = x0 + static_cast<float>(fw), y1 = y0 + static_cast<float>(fh);
             const uint32_t mod = a.mod;
             auto colour = [&](uint32_t c) {
                 uint32_t out = 0;
@@ -711,26 +726,18 @@ namespace jc2
             g_ram = ram;
             const uint32_t box = ctx->r[4].uw[0];
             ctx->pc = ctx->r[31].uw[0];
-            if (static_cast<int32_t>(r32(ram, box + 0x30)) != -1)
-            {
-                static bool warned = false;
-                if (!warned)
-                {
-                    std::fprintf(stderr, "[jc2:2d] animated box fill: drawn at its full size\n");
-                    warned = true;
-                }
-            }
             ui::Box a;
             a.style = r32(ram, box), a.x = int32_t(r32(ram, box + 4)), a.y = int32_t(r32(ram, box + 8));
             a.w = int32_t(r32(ram, box + 0xC)), a.h = int32_t(r32(ram, box + 0x10));
             for (int k = 0; k < 4; ++k)
                 a.colours[k] = r32(ram, box + 0x18 + 4 * k);
             a.mod = r32(ram, box + 0x28), a.layer = r32(ram, box + 0x2C);
+            a.animW = int32_t(r32(ram, box + 0x30)), a.animH = int32_t(r32(ram, box + 0x34));
             if (static const bool tracePictures = std::getenv("JC2_TRACE_PICTURES") != nullptr; tracePictures)
-                std::printf("[jc2:box] frame %llu: style %u at (%d, %d) size (%d, %d) colours %08x %08x %08x %08x mod %08x "
-                            "layer %u\n",
-                            (unsigned long long)g_textFrame, a.style, a.x, a.y, a.w, a.h, a.colours[0], a.colours[1],
-                            a.colours[2], a.colours[3], a.mod, a.layer);
+                std::printf("[jc2:box] frame %llu: style %u at (%d, %d) size (%d, %d) animated (%d, %d) colours %08x %08x %08x "
+                            "%08x mod %08x layer %u\n",
+                            (unsigned long long)g_textFrame, a.style, a.x, a.y, a.w, a.h, a.animW, a.animH, a.colours[0],
+                            a.colours[1], a.colours[2], a.colours[3], a.mod, a.layer);
             if (g_filter.box && !g_filter.box(a))
                 return;
             boxQuads(ram, a);
@@ -808,10 +815,11 @@ namespace jc2
     } // namespace ui
 
     // Widescreen (16:9): the game's 640 x 448 2D sits in the middle of a picture 853 wide. An untextured box across the
-    // whole 640 (a menu's dimming, a cutscene's bars) spans the wider picture. The HUD goes to the edges: the quads are
-    // grouped by touching (a panel's frame, its fill, its text and icons: one group), and a group in the left third moves
-    // 107 px left, one in the right third as much right; a group across the middle stays. A frame showing a full-width
-    // picture or box (a menu, the title, a cutscene) keeps all of its 2D centred, as one picture.
+    // whole 640 (a fade, a menu's dimming, a cutscene's bars) spans the wider picture and is left out of the rest. The
+    // HUD goes to the edges: the quads are grouped by touching (a panel's frame, its fill, its text and icons: one
+    // group), and each group moves by up to 107 px toward its side, by an amount that changes smoothly with where it is
+    // and how wide (so a panel sliding in or out moves smoothly, never jumps). A frame showing a full-width picture
+    // (a menu's backdrop, the title, a cutscene) keeps all of its 2D centred, as one picture.
     void widen2D()
     {
         constexpr float kSide = 320.0f * 4.0f / 3.0f - 320.0f; // 106.67: the space added at each side
@@ -828,14 +836,24 @@ namespace jc2
                 b.x0 = std::min(b.x0, p.x - kOriginX), b.x1 = std::max(b.x1, p.x - kOriginX),
                 b.y0 = std::min(b.y0, p.y - kOriginY), b.y1 = std::max(b.y1, p.y - kOriginY);
             boxes[i] = b;
-            if (b.x1 - b.x0 >= 600.0f)
+            if (b.x1 - b.x0 >= 600.0f && quads[i].texture)
+            {
                 fullScreen = true;
+                static const bool traceFull = std::getenv("JC2_TRACE_WIDE_FULL") != nullptr;
+                if (traceFull)
+                    std::fprintf(stderr, "[jc2:wide] full-width quad x %.0f..%.0f y %.0f..%.0f textured %d rgba %08x layer %u\n",
+                                 b.x0, b.x1, b.y0, b.y1, quads[i].texture != nullptr, quads[i].v[0].rgba, quads[i].layer);
+            }
         }
-        // The full-width boxes to the picture's edges.
+        // The full-width boxes to the picture's edges, and out of the groups (a fade would join the whole HUD in one).
+        std::vector<bool> wide(quads.size(), false);
         for (size_t i = 0; i < quads.size(); ++i)
             if (!quads[i].texture && boxes[i].x0 <= 1.0f && boxes[i].x1 >= 639.0f)
+            {
+                wide[i] = true;
                 for (auto &p : quads[i].v)
                     p.x = p.x <= kOriginX + 1.0f ? kOriginX - kSide : p.x >= kOriginX + 639.0f ? kOriginX + 640.0f + kSide : p.x;
+            }
         static const bool anchorOff = [] {
             const char *v = std::getenv("JC2_WIDE_HUD");
             return v && v[0] == '0';
@@ -851,17 +869,23 @@ namespace jc2
                 i = parent[i] = parent[parent[i]];
             return i;
         };
-        constexpr float kTouch = 6.0f;
+        // Within 16 px side by side (a menu's list and the panel beside it: the Options page's list ends at 224, its
+        // description and pages start at 240), within 6 px one above the other.
+        constexpr float kTouch = 6.0f, kBeside = 16.0f;
         for (size_t i = 0; i < quads.size(); ++i)
             for (size_t j = i + 1; j < quads.size(); ++j)
             {
+                if (wide[i] || wide[j])
+                    continue;
                 const Box &a = boxes[i], &b = boxes[j];
-                if (a.x0 <= b.x1 + kTouch && b.x0 <= a.x1 + kTouch && a.y0 <= b.y1 + kTouch && b.y0 <= a.y1 + kTouch)
+                if (a.x0 <= b.x1 + kBeside && b.x0 <= a.x1 + kBeside && a.y0 <= b.y1 + kTouch && b.y0 <= a.y1 + kTouch)
                     parent[root(i)] = root(j);
             }
         std::map<size_t, Box> groups;
         for (size_t i = 0; i < quads.size(); ++i)
         {
+            if (wide[i])
+                continue;
             auto [it, fresh] = groups.try_emplace(root(i), boxes[i]);
             if (!fresh)
             {
@@ -872,24 +896,32 @@ namespace jc2
         }
         static const bool traceGroups = std::getenv("JC2_TRACE_WIDE_HUD") != nullptr;
         static uint32_t traceFrame = 0;
-        if (traceGroups && traceFrame++ % 300u == 0u)
+        if (traceGroups && traceFrame++ % (std::getenv("JC2_TRACE_WIDE_HUD")[0] == 'a' ? 1u : 300u) == 0u)
             for (const auto &[r, g] : groups)
                 std::fprintf(stderr, "[jc2:wide] frame %u group x %.0f..%.0f y %.0f..%.0f\n", traceFrame - 1, g.x0, g.x1,
                              g.y0, g.y1);
+        // A group's shift, from -1 (107 px left) to 1 (as much right), continuous in its position and width:
+        // - near an edge (its left side from 64 to 32 px in, its right side from 576 to 608): toward that edge, fully
+        //   up to 440 wide, not at all from 470 (the battle's party panel 217..648, 431 wide, goes right; the Options
+        //   page's list and description 0..560 and the title's Load box 80..568 stay); near both (a dialogue box, the
+        //   field menu's top) the two cancel;
+        // - elsewhere: by its centre's third (from 234 to 194 px: left, from 406 to 446: right), fully up to 380 wide,
+        //   not at all from 420.
+        auto ramp = [](float v, float from, float to) { return std::clamp((v - from) / (to - from), 0.0f, 1.0f); };
+        std::map<size_t, float> shifts;
+        for (const auto &[r, g] : groups)
+        {
+            const float width = g.x1 - g.x0, centre = (g.x0 + g.x1) / 2.0f;
+            const float nearL = ramp(g.x0, 64.0f, 32.0f), nearR = ramp(g.x1, 576.0f, 608.0f);
+            const float edge = (nearR - nearL) * ramp(width, 470.0f, 440.0f);
+            const float third = (ramp(centre, 406.0f, 446.0f) - ramp(centre, 234.0f, 194.0f)) * ramp(width, 420.0f, 380.0f);
+            shifts[r] = std::clamp(edge + (1.0f - std::max(nearL, nearR)) * third, -1.0f, 1.0f) * kSide;
+        }
         for (size_t i = 0; i < quads.size(); ++i)
         {
-            const Box &g = groups[root(i)];
-            const float centre = (g.x0 + g.x1) / 2.0f;
-            // A group reaching one edge (within 48 px) and not the other goes to that edge whatever its width (the
-            // battle's party panel, 217..648: Command, the gauges and the party's hexes); otherwise one no wider than
-            // 400 goes by its centre's third. A group across both edges (a dialogue box) stays.
-            constexpr float kEdge = 48.0f;
-            const bool left = g.x0 < kEdge, right = g.x1 > 640.0f - kEdge;
-            const float shift = left != right ? (left ? -kSide : kSide)
-                                : left || g.x1 - g.x0 > 400.0f ? 0.0f
-                                : centre < 640.0f / 3.0f       ? -kSide
-                                : centre > 1280.0f / 3.0f      ? kSide
-                                                               : 0.0f;
+            if (wide[i])
+                continue;
+            const float shift = shifts[root(i)];
             if (shift != 0.0f)
                 for (auto &p : quads[i].v)
                     p.x += shift;

@@ -1395,6 +1395,26 @@ fifth VU1 program (kind 5: microcode 0x4DFBF0, 107 pairs, uploaded by 0x1FB330).
   the battle's party panel (Command, SHIELD, the gauges and the party's hexes) is one group 217..648, which the 400 px
   limit kept centred, 107 px short of the right edge while the enemy panel sat at the left one. The field menu's top
   panel (18..625, both edges) and the travel choice stay centred as before. `JC2_TRACE_WIDE_HUD=1` lists the groups.
+  Then smooth (seen by the user in a window, 2026-12-07): a decision per frame made panels jump 107 px when they
+  crossed a limit while sliding (the title's Load box, 136..616 sliding to 80..568, pushed right on some frames), and
+  a fade (an untextured box over the whole screen, layer 27 or 5, alpha ramping) counted as a menu and kept the
+  whole HUD centred until it ended: the area name and minimap jumped to the edge as the forest faded in. Now the full-
+  width boxes are left out (stretched, not grouped, not a menu; only a textured full-width picture keeps the 2D
+  centred), groups join within 16 px side by side, and each group's shift is continuous in its position and width:
+  toward an edge as its side comes within 64..32 px of it (fully up to 440 wide, none from 470), else by its
+  centre's third (ramps 234..194 and 406..446, fully up to 380 wide, none from 420). Checked: the Load box opens
+  and closes centred (the 16:9 frames match the 4:3 ones), the area name is at its edge from its first frame, the
+  battle panels at both edges, the Options page (0..560, now one group) and its Video page centred, the field menu
+  and the travel choice as before. In a shown window: Widescreen from Options applies at once and is saved in
+  video.ini; the game runs at 60 frames a second (median 59.99; 52 to 57 for a few seconds at a scene load and at
+  a battle's start). `JC2_TRACE_WIDE_HUD=all` lists the groups every frame, `JC2_TRACE_WIDE_FULL=1` the full-width
+  quads.
+- Box fills that open and close (seen by the user from the title's Continue, 2026-12-07): the boxes' frames grow
+  from their centre while the port drew the fill at its full size from the moving corner, out to the right and down
+  (to the 4:3 edge on the Continue screens, at 4:3 and 16:9 alike). The fill routine 0x167270 scales it while the
+  box's +0x30/+0x34 (its size this frame) are not -1: the inset and the far side times +0x30 / +0xC (+0x34 / +0x10
+  down), each truncated (0x13D428). Done natively (ui::Box animW/animH): "Checking memory card", "Please Wait"
+  and "Load Successful" open and close with their frames, the same at 4:3 and 16:9.
 - Checked headless at 4:3 and 16:9 (`build/scratch/wide.sh`): the Wind and Fire Forests (the sides drawn, the area name
   at the left edge, no seam at the 4:3 edges from the depth of field or the heat haze), a battle (the arena's side
   rings drawn, "Command" at the right edge), the field menu (portrait and Reputation left, the yen right, the command
