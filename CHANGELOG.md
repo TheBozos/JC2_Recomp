@@ -2,7 +2,14 @@
 
 All notable changes for players. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-30
+
+### Added
+- **An AppImage for the Steam Deck** and other Linux systems, `JC2_Recomp-<version>-x86_64.AppImage`: the Linux version
+  with the compiler and everything else the build needs inside, so nothing has to be installed. It unpacks beside
+  itself once, then opens the launcher; with `--play` it starts the game, for Steam's Gaming Mode. After an AppImage of
+  VP2S by SylphiaWindy. RecompLauncher can install the game from it too. It built the whole game
+  from the disc on Arch Linux; that build has not been played yet, and it has not been tried on a real Steam Deck.
 
 ## [0.1.1] - 2026-12-07
 

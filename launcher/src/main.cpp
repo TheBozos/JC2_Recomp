@@ -7,7 +7,7 @@
 //   Jade Cocoon 2 Launcher.exe (jc2-launcher on Linux)
 //   source\   the JC2_Recomp code (tools\jc2_build.py, BozoEngine\...)
 //   kit\      the build kit (kit\python\python.exe, the compiler...); on Linux only kit_manifest.json and deps\, the
-//             system's python3 and compiler doing the rest
+//             system's python3 and compiler doing the rest, unless the release came as an AppImage (kit\toolchain\)
 //   build\    jc2_build's work folder (made here)
 //   game\     the game folder the build stages (made here): jc2.exe (jc2 on Linux), jc2.elf (the game's ELF),
 //             jc2_symbols.txt, jc2_meshes.pack (the 3D models converted), disc.iso
@@ -447,7 +447,9 @@ struct App
 #ifdef _WIN32
         p.python = plat::str(r / L"kit" / L"python" / L"python.exe");
 #else
-        p.python = plat::findProgram("python3");
+        p.python = plat::str(r / L"kit" / L"toolchain" / L"bin" / L"python3"); // the AppImage's kit has all the build needs
+        if (!exists(p.python))
+            p.python = plat::findProgram("python3");
 #endif
         p.script = plat::str(r / L"source" / L"tools" / L"jc2_build.py");
         p.buildOut = plat::str(r / L"build");

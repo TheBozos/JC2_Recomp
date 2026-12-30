@@ -1,0 +1,8 @@
+{
+  "name": "JC2_Recomp",
+  "title": "Jade Cocoon 2",
+  "launcher": "jc2-launcher",
+  "play": "game/play_jc2.sh",
+  "icon": "source/runtime/app/jc2.ico",
+  "engine_commit": "a7d1aafbcd18ec60fa70a7e318a2b30c64fb3b57"
+}

@@ -19,7 +19,14 @@
    isolated copies for automated runs.
 7. Tag the version on main (`git tag vX.Y.Z`, push the tag). The tag's workflow builds Windows and Linux and makes a
    **draft** release.
-8. Check the draft's player ZIP, the Linux tarball, the checksums and the sources ZIP. Publish after the player checks
+   The Linux job also makes the AppImage (BozoEngine's `tools/appimage`, at the commit `tools/appimage.json` names) and
+   `<the AppImage>-sources.tar`, the sources its GPL programs (GCC, binutils) ask for: attach both.
+   Run the AppImage on a system without a compiler: it unpacks, builds from the disc and plays; `--play` starts the game;
+   a newer one updates the folder. A real Steam Deck, in Desktop and Gaming Mode, when one is at hand.
+8. Check the draft's player ZIP, the Linux tarball, the AppImage, the checksums and the sources archives. Publish after the player checks
    pass. Download the published artifacts, verify the hashes and install outside the checkout.
+   After the first published release with an AppImage: RecompLauncher's store pattern for Linux becomes
+   `JC2_Recomp-*-x86_64.AppImage` (the owner changes it on the site); before that a Steam Deck gets the archive without a
+   compiler.
 9. Confirm the installed launcher's `--version`, `source/release.ini`, the game's `built_from.ini` and the release
    version agree. Record the checked routes and remaining limits; do not claim a full playthrough from smoke tests.

@@ -3,7 +3,9 @@
 #
 # The linux job makes JC2_Recomp-<version>-linux.tar.gz (the same top folder: the Linux
 # launcher, the code, the libraries' sources; make_release.py --linux) on the oldest supported Ubuntu, so the launcher
-# runs on older glibc. The build job then makes the Windows zips and attaches the Linux archive to the same draft.
+# runs on older glibc, and from it JC2_Recomp-<version>-x86_64.AppImage, which brings its compiler (BozoEngine's
+# tools/appimage, at the commit tools/appimage.json names). The build job then makes the Windows zips and attaches the
+# Linux files to the same draft.
 name: Release
 
 on:
@@ -109,13 +111,67 @@ jobs:
           grep -q "^version $VERSION$" "$t/self-check.txt"
           readelf -d "$app/jc2-launcher" | grep NEEDED
 
-      - name: Keep the archive (the run's artifact; the build job attaches it to the draft)
+      # The same release with its own compiler, for systems that cannot install one (the Steam Deck).
+      - name: BozoEngine's AppImage tool, at the commit tools/appimage.json names
+        run: |
+          set -eu
+          commit=$(python -c 'import json; print(json.load(open("tools/appimage.json"))["engine_commit"])')
+          git init -q "$WORK/engine"
+          git -C "$WORK/engine" fetch -q --depth 1 https://github.com/TheBozos/BozoEngine "$commit"
+          git -C "$WORK/engine" checkout -q FETCH_HEAD
+          sudo apt-get install -y -q squashfs-tools
+          echo "TOOLSET=$(cat "$WORK"/engine/tools/appimage/packages.lock "$WORK"/engine/tools/appimage/toolset.sh "$WORK"/engine/tools/appimage/sources.lock | sha256sum | cut -c1-20)" >> "$GITHUB_ENV"
+
+      - name: Cache the AppImage's compiler set
+        uses: actions/cache@v4
+        with:
+          path: /var/tmp/bozo-appimage
+          key: jc2-appimage-toolset-${{ env.TOOLSET }}
+
+      - name: Make the AppImage
+        run: |
+          set -eu
+          rel="$WORK/release"
+          name="JC2_Recomp-$VERSION-x86_64.AppImage"
+          "$WORK/engine/tools/appimage/toolset.sh" /var/tmp/bozo-appimage
+          python "$WORK/engine/tools/appimage/appimage.py" --release "$rel/JC2_Recomp-$VERSION-linux.tar.gz" \
+            --toolset /var/tmp/bozo-appimage --port tools/appimage.json --out "$rel" --sources
+          (cd "$rel" && sha256sum -c "$name.sha256" "$name-sources.tar.sha256")
+          t="$WORK/smoke/App Jérôme"
+          rm -rf "$t" && mkdir -p "$t/user"
+          cp "$rel/$name" "$t/"
+          export PS2X_USER_DIR="$t/user" APPIMAGE_EXTRACT_AND_RUN=1
+          "$t/$name" --version
+          "$t/$name" --self-check "$WORK/smoke/Jérôme Games/not_a_disc.iso" --report "$t/self-check.txt" || {
+            cat "$t/self-check.txt"; echo "::error::the AppImage's self-check failed"; exit 1; }
+          grep -q "^version $VERSION$" "$t/self-check.txt"
+          # As RecompLauncher takes it: unpacked, never run, the recomplauncher.json at its top followed there.
+          r="$WORK/smoke/Recomp Jérôme"
+          rm -rf "$r" && mkdir -p "$r"
+          (cd "$r" && "$t/$name" --appimage-extract > /dev/null && mv squashfs-root jc2-recomp)
+          (cd /tmp && env -u APPIMAGE -u APPIMAGE_EXTRACT_AND_RUN "$r/jc2-recomp/AppRun" --version)
+          python tools/check_recomplauncher.py "$r/jc2-recomp" "$WORK/smoke/Jérôme Games/not_a_disc.iso"
+          # Its compiler, from the unpacked folder and with nothing of the system's: C++, a library, a program that runs.
+          kit="$t/JC2_Recomp_Bozo/kit/toolchain"
+          mkdir "$t/probe"
+          printf '#include <iostream>\n#include <X11/Xlib.h>\nint main() { std::cout << "compiled " << __VERSION__ << std::endl; }\n' > "$t/probe/p.cpp"
+          printf 'cmake_minimum_required(VERSION 3.21)\nproject(p CXX)\nfind_package(PkgConfig REQUIRED)\npkg_check_modules(P REQUIRED x11 wayland-client egl libpipewire-0.3)\nadd_executable(p p.cpp)\n' > "$t/probe/CMakeLists.txt"
+          env -i PATH="$kit/bin" HOME="$t" "$kit/bin/cmake" -S "$t/probe" -B "$t/probe/b" -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$kit/bozo_toolchain.cmake" -DCMAKE_MAKE_PROGRAM="$kit/bin/ninja"
+          env -i PATH="$kit/bin" HOME="$t" "$kit/bin/cmake" --build "$t/probe/b"
+          "$t/probe/b/p"
+
+      - name: Keep the archives (the run's artifact; the build job attaches them to the draft)
         uses: actions/upload-artifact@v4
         with:
           name: JC2_Recomp-${{ env.VERSION }}-linux
           path: |
             ${{ runner.temp }}/jc2/release/JC2_Recomp-${{ env.VERSION }}-linux.tar.gz
             ${{ runner.temp }}/jc2/release/JC2_Recomp-${{ env.VERSION }}-linux.tar.gz.sha256
+            ${{ runner.temp }}/jc2/release/JC2_Recomp-${{ env.VERSION }}-x86_64.AppImage
+            ${{ runner.temp }}/jc2/release/JC2_Recomp-${{ env.VERSION }}-x86_64.AppImage.sha256
+            ${{ runner.temp }}/jc2/release/JC2_Recomp-${{ env.VERSION }}-x86_64.AppImage-sources.tar
+            ${{ runner.temp }}/jc2/release/JC2_Recomp-${{ env.VERSION }}-x86_64.AppImage-sources.tar.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

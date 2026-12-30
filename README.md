@@ -50,6 +50,13 @@ with about 15 GB free, run `JC2_Recomp_Bozo/jc2-launcher`, select your disc imag
 Preparing needs about 3 GB of memory per compiler job: it runs as many as the free memory allows. Saves and settings
 are in `~/.local/share/jc2-recomp`.
 
+**Steam Deck, or Linux without installing packages.** Download
+`JC2_Recomp-<version>-x86_64.AppImage` instead: the same Linux version with the compiler and every library the build
+needs inside. Put it in a folder with about 15 GB free (on a Steam Deck, in Desktop Mode), make it executable
+(`chmod +x`, or its Properties) and open it: it unpacks `JC2_Recomp_Bozo/` beside itself, once, and starts the launcher.
+For Gaming Mode, add the AppImage to Steam as a non-Steam game with `--play` as its launch options. Not tried on a real
+Steam Deck yet.
+
 [RecompLauncher](https://recomplauncher.com) can install the download too (`recomplauncher.json`). What changed in
 each release: [CHANGELOG.md](CHANGELOG.md). How a release is made: `tools/make_release.py`, `tools/make_build_kit.py`,
 `.github/workflows/release.yml` and [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) (the other BozoEngine
