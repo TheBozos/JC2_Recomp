@@ -2,6 +2,12 @@
 
 All notable changes for players. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- Continue showed every slot as "Unregistered" when the save folder had been copied, restored or moved to another PC.
+  The saves themselves were intact, and such a folder now loads as it is.
+
 ## [0.2.0] - 2026-12-30
 
 ### Added

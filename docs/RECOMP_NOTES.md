@@ -2276,3 +2276,13 @@ own alpha (1.0) and blends ONE, ONE_MINUS_SRC_ALPHA: each of the six passes made
 As before the shader-side blends (BozoEngine#265, release 0.7.37). The regression states are unchanged (reg41, reg42:
 f15 differs by one sparkle, 57 pixels within 5 levels), and the JC2 build on 0.7.36 plus the fix gives the same
 pictures as 0.7.22 in a field run from a card and a battle (--battle 19 from s25000).
+
+## A copied save folder read as empty (2026-12-31)
+
+- Continue showed three "Unregistered" slots for a card copied back from another drive, the same bytes as a good one.
+  The slot list wants the saves at sceMcGetDir entries 6 to 8 (after ".", "..", icon.sys and the three icons), and
+  BozoEngine lists a kept card by its files' creation time on Windows, write time elsewhere (McCard::format): a copy
+  sets those anew. `cardDir` (runtime/jc2_port.cpp) wraps sceMcGetDir and puts the BASLUS-20309MAYU2* entries last.
+- Checked on Windows with four cards (normal order, saves first, shuffled, a plain copy): each loads, the forest battle
+  after it is the same picture as with 0.2.0 and a normal card. The order a Linux save leaves (_01, _02, then the save)
+  loaded before the fix too. Not run on Linux.

@@ -670,8 +670,32 @@ namespace jc2
         pad.input = &g_readClock;
     }
 
+    // sceMcGetDir, for the save folder's listing: the game knows its three saves by their place in it (entry 6 + slot,
+    // 141,940 bytes: ".", "..", icon.sys, the three icons, then the saves), the order a PS2 card keeps its files in.
+    // BozoEngine lists a card kept on the PC by its files' dates, which a copied or restored save folder does not keep:
+    // its saves could come before the icons, and Continue then showed three empty slots. The saves go last here.
+    void cardDir(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+    {
+        constexpr size_t kEntry = 64, kName = 32; // sceMcTblGetDir
+        const uint32_t table = ctx->r[9].uw[0] & 0x1FFFFFFu, ra = ctx->r[31].uw[0];
+        const int32_t max = int32_t(ctx->r[8].uw[0]);
+        bozo::port::callLibrary(rt, ctx, 0x125f70u);
+        ctx->pc = ra;
+        const int32_t n = std::min(bozo::port::libraries(rt).mc.result, max);
+        if (n < 2 || table == 0u || table + uint64_t(n) * kEntry > 0x2000000u)
+            return;
+        std::vector<std::array<uint8_t, kEntry>> entries(static_cast<size_t>(n));
+        std::memcpy(entries.data(), ram + table, entries.size() * kEntry);
+        std::stable_partition(entries.begin(), entries.end(), [](const std::array<uint8_t, kEntry> &e) {
+            static const char save[] = "BASLUS-20309MAYU2";
+            return std::memcmp(e.data() + kName, save, sizeof save - 1) != 0;
+        });
+        std::memcpy(ram + table, entries.data(), entries.size() * kEntry);
+    }
+
     void install(Runtime &, bozo::port::Registry &r)
     {
+        r.registerFunction(0x125f70u, cardDir); // sceMcGetDir
         if (!g_loadSync.empty())
             r.registerFunction(0x124bd0u, cdRead); // sceCdRead: a load as long as PCSX2's
         if (padByReads)
