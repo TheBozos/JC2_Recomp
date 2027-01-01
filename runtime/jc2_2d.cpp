@@ -14,6 +14,7 @@
 #include "jc2_ui.h"
 #include "bozo/libs/cd.h"
 #include "bozo/port.h"
+#include "jc2_call.h"
 #include "bozo/render/renderer.h"
 #include <algorithm>
 #include <cmath>
@@ -275,6 +276,8 @@ namespace jc2
         {
             uint32_t layer, serial; // layer: the game's layer x 2 (+1: a box fill, just behind its frame)
             uint32_t object;        // the drawing call it came from (a picture, a text, a box, a packet)
+            uint32_t picture = 0;   // the picture's resource id (0: not a picture)
+            uint32_t part = 0;      // and its part
             bozo::render::Vertex v[6];
             std::shared_ptr<const bozo::render::Texture> texture;
         };
@@ -355,7 +358,7 @@ namespace jc2
                     std::swap(v0, v1);
                 Quad q;
                 q.layer = a.layer * 2;
-                q.serial = serial++, q.object = g_object;
+                q.serial = serial++, q.object = g_object, q.picture = a.id, q.part = a.part;
                 q.texture = std::move(texture);
                 auto vertex = [&](float x, float y, float s, float t) {
                     bozo::render::Vertex p;
@@ -405,8 +408,21 @@ namespace jc2
                 rt->functions.generated(kDrawPicture)(ram, ctx, rt);
                 if (static const bool tracePictures = std::getenv("JC2_TRACE_PICTURES") != nullptr; tracePictures)
                     std::printf("[jc2:picture]   after the game's drawer: +0x20 %#x, pc %#x\n", r32(ram, node + 0x20), ctx->pc);
-                if (ctx->pc == ra && !(r32(ram, node + 0x20) & 1u) && (!g_filter.picture || g_filter.picture(a)))
-                    pictureQuads(ram, node, a);
+                // Stopped before its end (it goes on in the game's code, and may wait: not one to call whole), it has
+                // not filled the records again: those of the frame before, if it was drawn then, or the portrait would
+                // be missing for a frame.
+                static std::map<uint32_t, std::pair<uint32_t, uint32_t>> drawn; // node -> resource, its data
+                const std::pair<uint32_t, uint32_t> key{a.id, r32(ram, node + 0xC)};
+                const bool whole = ctx->pc == ra;
+                const auto before = drawn.find(node);
+                if (r32(ram, node + 0x20) & 1u)
+                    drawn.erase(node);
+                else if (whole || (before != drawn.end() && before->second == key))
+                {
+                    drawn[node] = key;
+                    if (!g_filter.picture || g_filter.picture(a))
+                        pictureQuads(ram, node, a);
+                }
                 return;
             }
             static bool warned = false;
@@ -680,13 +696,13 @@ namespace jc2
             const uint32_t number = ctx->r[4].uw[0], ra = ctx->r[31].uw[0];
             const uint32_t slot = r32(ram, number + 0x50);
             if (slot < 6 && r32(ram, kFontSlots + slot * 0xA0u) == 1)
-                if (RecompiledFunction format = rt->functions.generated(kFormatNumber))
-                {
-                    ctx->r[4].uw[0] = number + 0x10;
-                    ctx->r[5].uw[0] = number;
-                    ctx->r[31].uw[0] = ra;
-                    format(ram, ctx, rt);
-                }
+            {
+                // Whole (jc2_call.h): stopped in the middle, its context was taken for its caller's, and the game crashed.
+                ctx->r[4].uw[0] = number + 0x10;
+                ctx->r[5].uw[0] = number;
+                ctx->r[31].uw[0] = ra;
+                callWhole(kFormatNumber, ram, ctx, rt);
+            }
             ctx->r[4].uw[0] = number + 0x10;
             ctx->r[31].uw[0] = ra;
             drawText(ram, ctx, rt); // returns to ra
@@ -893,8 +909,85 @@ namespace jc2
             const char *v = std::getenv("JC2_WIDE_HUD");
             return v && v[0] == '0';
         }();
+        // What each drawing call (a picture, a text, a box) was given last frame, to follow it into this one (below).
+        struct Given
+        {
+            Box box;
+            float shift;
+        };
+        using Key = std::tuple<uint32_t, uint32_t, uint32_t, const void *>; // picture, part, layer, texture
+        static std::multimap<Key, Given> previous;
+        static const bool traceQuads = [] {
+            const char *v = std::getenv("JC2_TRACE_WIDE_HUD");
+            return v && v[0] == 'q';
+        }();
+        static uint32_t quadFrame = 0;
+        ++quadFrame;
+        // JC2_TRACE_WIDE_HUD=q: every picture's place and shift, every frame (a shift that jumps shows as a glitch).
+        auto traceQuad = [&](size_t i, float shift) {
+            if (traceQuads && quads[i].picture)
+                std::fprintf(stderr, "[jc2:wideq] %u %x %u %.0f %.0f %.0f\n", quadFrame, quads[i].picture, quads[i].part,
+                             boxes[i].x0, boxes[i].y0, shift);
+        };
         if (fullScreen || anchorOff)
+        {
+            previous.clear();
+            for (size_t i = 0; i < quads.size(); ++i)
+                traceQuad(i, 0.0f);
             return;
+        }
+        // The speakers' portraits (one picture about 256 x 256 against a side of the screen: 0xC79 at (0, 160)) belong to
+        // their side: -1 left, 1 right. They stay out of the groups, and the speech bubble (picture 0x694) with its text
+        // goes with the portrait it touches. Grouped like the rest, the portrait stood at the picture's edge alone and
+        // came 107 px in once its bubble had opened (656 px wide together: too wide for an edge), at every line.
+        constexpr uint32_t kBubble = 0x694;
+        std::map<uint32_t, Box> pictures;
+        for (size_t i = 0; i < quads.size(); ++i)
+            if (quads[i].picture)
+            {
+                auto [it, fresh] = pictures.try_emplace(quads[i].object, boxes[i]);
+                Box &g = it->second;
+                g.x0 = std::min(g.x0, boxes[i].x0), g.x1 = std::max(g.x1, boxes[i].x1);
+                g.y0 = std::min(g.y0, boxes[i].y0), g.y1 = std::max(g.y1, boxes[i].y1);
+            }
+        std::vector<std::pair<Box, int>> portraits;
+        std::vector<int> portrait(quads.size(), 0);
+        for (const auto &[object, g] : pictures)
+        {
+            const float w = g.x1 - g.x0, h = g.y1 - g.y0;
+            const int side = w < 200.0f || w > 300.0f || h < 200.0f ? 0 : g.x0 <= 1.0f ? -1 : g.x1 >= 639.0f ? 1 : 0;
+            if (!side)
+                continue;
+            // A picture another one carries on is a piece of a backdrop, not a portrait (the title is two halves, 320 wide
+            // each: taken for portraits, they stood 213 px apart).
+            const float inner = side < 0 ? g.x1 : g.x0;
+            bool piece = false;
+            for (const auto &[other, o] : pictures)
+                if (other != object && std::fabs((side < 0 ? o.x0 : o.x1) - inner) <= 2.0f &&
+                    std::min(o.y1, g.y1) - std::max(o.y0, g.y0) > h / 2.0f)
+                    piece = true;
+            if (piece)
+                continue;
+            portraits.emplace_back(g, side);
+            for (size_t i = 0; i < quads.size(); ++i)
+                if (quads[i].picture && quads[i].object == object)
+                    portrait[i] = side;
+        }
+        // The battle's action gauges (picture 0x6DE part 16, and what is drawn inside them) are the party's: right, out of
+        // the groups too. They reach under the enemy's panel, so the two panels (16..248 and 408..640) and the gauges
+        // made one group, 632 px wide, in the middle: both panels slid in at the edges and jumped 107 px in as the last
+        // gauge arrived, and out again when the gauges went.
+        constexpr uint32_t kBattle = 0x6DE, kGauge = 16;
+        std::vector<Box> gauges;
+        for (size_t i = 0; i < quads.size(); ++i)
+            if (quads[i].picture == kBattle && quads[i].part == kGauge)
+                gauges.push_back(pictures[quads[i].object]);
+        if (!gauges.empty())
+            for (size_t i = 0; i < quads.size(); ++i)
+                for (const Box &g : gauges)
+                    if (!wide[i] && boxes[i].x0 >= g.x0 - 1.0f && boxes[i].x1 <= g.x1 + 1.0f && boxes[i].y0 >= g.y0 - 1.0f &&
+                        boxes[i].y1 <= g.y1 + 1.0f)
+                        portrait[i] = 1;
         // Groups: quads whose boxes touch (within 6 px).
         std::vector<size_t> parent(quads.size());
         for (size_t i = 0; i < parent.size(); ++i)
@@ -910,17 +1003,20 @@ namespace jc2
         for (size_t i = 0; i < quads.size(); ++i)
             for (size_t j = i + 1; j < quads.size(); ++j)
             {
-                if (wide[i] || wide[j])
+                if (wide[i] || wide[j] || portrait[i] || portrait[j])
                     continue;
                 const Box &a = boxes[i], &b = boxes[j];
                 if (a.x0 <= b.x1 + kBeside && b.x0 <= a.x1 + kBeside && a.y0 <= b.y1 + kTouch && b.y0 <= a.y1 + kTouch)
                     parent[root(i)] = root(j);
             }
         std::map<size_t, Box> groups;
+        std::map<size_t, bool> bubbles;
         for (size_t i = 0; i < quads.size(); ++i)
         {
-            if (wide[i])
+            if (wide[i] || portrait[i])
                 continue;
+            if (quads[i].picture == kBubble)
+                bubbles[root(i)] = true;
             auto [it, fresh] = groups.try_emplace(root(i), boxes[i]);
             if (!fresh)
             {
@@ -939,7 +1035,8 @@ namespace jc2
         // - near an edge (its left side from 64 to 32 px in, its right side from 576 to 608): toward that edge, fully
         //   up to 440 wide, not at all from 470 (the battle's party panel 217..648, 431 wide, goes right; the Options
         //   page's list and description 0..560 and the title's Load box 80..568 stay); near both (a dialogue box, the
-        //   field menu's top) the two cancel;
+        //   field menu's top) the two cancel. The width is what shows of it (the battle's "Command" label joins the
+        //   party's panel while it still slides in from beyond the right side);
         // - elsewhere: by its centre's third (from 234 to 194 px: left, from 406 to 446: right), fully up to 380 wide,
         //   not at all from 420.
         auto ramp = [](float v, float from, float to) { return std::clamp((v - from) / (to - from), 0.0f, 1.0f); };
@@ -948,15 +1045,96 @@ namespace jc2
         {
             const float width = g.x1 - g.x0, centre = (g.x0 + g.x1) / 2.0f;
             const float nearL = ramp(g.x0, 64.0f, 32.0f), nearR = ramp(g.x1, 576.0f, 608.0f);
-            const float edge = (nearR - nearL) * ramp(width, 470.0f, 440.0f);
+            const float shown = std::min(g.x1, 640.0f) - std::max(g.x0, 0.0f);
+            const float edge = (nearR - nearL) * ramp(shown, 470.0f, 440.0f);
             const float third = (ramp(centre, 406.0f, 446.0f) - ramp(centre, 234.0f, 194.0f)) * ramp(width, 420.0f, 380.0f);
             shifts[r] = std::clamp(edge + (1.0f - std::max(nearL, nearR)) * third, -1.0f, 1.0f) * kSide;
+            if (!bubbles.count(r))
+                continue;
+            // A bubble between two portraits goes with the one it leans away from (it opens toward the middle).
+            bool left = false, right = false;
+            for (const auto &[b, side] : portraits)
+                if (g.x0 <= b.x1 + kBeside && b.x0 <= g.x1 + kBeside && g.y0 <= b.y1 + kTouch && b.y0 <= g.y1 + kTouch)
+                    (side < 0 ? left : right) = true;
+            if (left || right)
+                shifts[r] = left && (!right || centre >= 320.0f) ? -kSide : kSide;
         }
+        // A group that changes changes its shift: the field menu's top panels slide in from both sides, each at its edge,
+        // and are one group across the screen from the frame they meet. What was there last frame then glides to its new
+        // place, 14 px a frame, instead of jumping. Followed by drawing call (its picture or texture); one
+        // that is new goes with what it touches in its group, or else has its place at once.
+        constexpr float kGlide = 14.0f;
+        struct Call
+        {
+            Box box;
+            Key key;
+            size_t group;
+            float target, shift;
+            bool followed;
+        };
+        std::map<std::pair<uint32_t, size_t>, Call> calls; // by drawing call and group (a packet may draw several panels)
+        auto callOf = [&](size_t i) { return std::pair(quads[i].object, portrait[i] ? quads.size() : root(i)); };
         for (size_t i = 0; i < quads.size(); ++i)
         {
             if (wide[i])
                 continue;
-            const float shift = shifts[root(i)];
+            const Quad &q = quads[i];
+            const float target = portrait[i] ? portrait[i] * kSide : shifts[root(i)];
+            auto [it, fresh] = calls.try_emplace(
+                callOf(i), Call{boxes[i], Key{q.picture, q.part, q.layer, q.picture ? nullptr : q.texture.get()},
+                               callOf(i).second, target, target, false});
+            if (fresh)
+                continue;
+            Box &g = it->second.box;
+            g.x0 = std::min(g.x0, boxes[i].x0), g.x1 = std::max(g.x1, boxes[i].x1);
+            g.y0 = std::min(g.y0, boxes[i].y0), g.y1 = std::max(g.y1, boxes[i].y1);
+        }
+        // Which of last frame's calls each one is: the pieces of a panel move alike, so of the places it may come from, the
+        // one most calls agree on (two panels that meet, or pass each other, keep their own), then the nearest.
+        auto step = [](const Given &from, const Box &to) {
+            return std::pair(std::lround(to.x0 - from.box.x0), std::lround(to.y0 - from.box.y0));
+        };
+        auto within = [](const std::pair<long, long> &d) { return std::labs(d.first) <= 80 && std::labs(d.second) <= 96; };
+        std::map<std::pair<long, long>, int> moves;
+        for (const auto &[id, c] : calls)
+            for (auto [it, end] = previous.equal_range(c.key); it != end; ++it)
+                if (const auto d = step(it->second, c.box); within(d))
+                    ++moves[d];
+        for (auto &[id, c] : calls)
+        {
+            int most = 0;
+            long nearest = 0;
+            for (auto [it, end] = previous.equal_range(c.key); it != end; ++it)
+            {
+                const auto d = step(it->second, c.box);
+                if (!within(d))
+                    continue;
+                const int votes = moves[d];
+                const long far = std::labs(d.first) + std::labs(d.second);
+                if (votes > most || (votes == most && far < nearest))
+                    most = votes, nearest = far, c.shift = it->second.shift;
+            }
+            if ((c.followed = most > 0))
+                c.shift += std::clamp(c.target - c.shift, -kGlide, kGlide);
+        }
+        for (auto &[id, c] : calls)
+            if (!c.followed)
+                for (const auto &[other, o] : calls)
+                    if (o.followed && o.group == c.group && o.box.x0 <= c.box.x1 + 1.0f && c.box.x0 <= o.box.x1 + 1.0f &&
+                        o.box.y0 <= c.box.y1 + 1.0f && c.box.y0 <= o.box.y1 + 1.0f)
+                    {
+                        c.shift = o.shift;
+                        break;
+                    }
+        previous.clear();
+        for (const auto &[object, c] : calls)
+            previous.emplace(c.key, Given{c.box, c.shift});
+        for (size_t i = 0; i < quads.size(); ++i)
+        {
+            if (wide[i])
+                continue;
+            const float shift = calls.at(callOf(i)).shift;
+            traceQuad(i, shift);
             if (shift != 0.0f)
                 for (auto &p : quads[i].v)
                     p.x += shift;

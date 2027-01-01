@@ -2286,3 +2286,29 @@ pictures as 0.7.22 in a field run from a card and a battle (--battle 19 from s25
 - Checked on Windows with four cards (normal order, saves first, shuffled, a plain copy): each loads, the forest battle
   after it is the same picture as with 0.2.0 and a normal card. The order a Linux save leaves (_01, _02, then the save)
   loaded before the fix too. Not run on Linux.
+
+## The player report on 0.2.0: random crashes, widescreen jumps, no log (2027-01-02, issue 3)
+
+- **The crash.** An override that calls a generated function on the thread's context may get it back before its end: an
+  event due makes guest code leave at any checkpoint (BozoEngine kernel.md 3b). `drawNumber` (0x163770) went on all the
+  same after 0x1647E0 (the value's digits): it set ra and returned on a context whose sp was 0xE0 short and whose saved
+  registers were the formatter's. Found with s45900_wind_battle, `mk.py 5`, 16:9: "no code at 0x1fffbc0", frame 47510,
+  the same in 0.2.0 and the new build; an event was due at cycle 233828612831, inside the formatter, 24 cycles before the
+  fault's clock. 4:3 only moved the timing. `JC2_TRACE_CALLS=1` prints every call an event was due in.
+- `callWhole` (runtime/jc2_call.h) runs such a function on a context of its own, which nothing stops. Only for code that
+  never waits (the call trees have no syscall but FlushCache). Used by the numbers, the movie's queue pop, the 16:9 camera
+  (its matrices were scaled before they were written when it stopped early), program D and the heat haze. The battle's
+  swirl (0x4B4420) forced its return too: now a tail call. A portrait whose game drawer stops early is drawn from the
+  records of the frame before.
+- Not shown to be this: the player's crashes "when a dialogue is playing". No dialogue run has crashed here.
+- **Widescreen jumps** (`widen2D`). A group's shift changes when its group does. The portraits (one picture 200 to 300
+  wide against a side, no other picture carrying it on: the title is two halves of 320) and the battle's gauges (0x6DE
+  part 16, the party's) are placed by rule; any other change glides, 14 px a frame. `JC2_TRACE_WIDE_HUD=q` prints
+  every picture's shift each frame: a script comparing frames found the jumps.
+- **Logs.** `bozo::app::startLogging`, `installCrashHandler` and `reportFatal`: a played run, or a hidden one with
+  PS2X_USER_DIR. 0.2.0 ended with exit 1 and no message, as for a state loaded in a movie.
+- **Sound.** `JC2_AUDIO_STATS=1` in a hidden run feeds silence to the real device (SDL's dummy device waits 10 ms for
+  10.67: no clock). 340 s: no underrun, the queue 21 to 104 ms. Not heard on the player's PC.
+- The title's background going black before the menu slides away at New Game is the PS2's own (PCSX2 does the same).
+- RecompLauncher's setup failing was not reproduced: the 0.2.0 step, run with its working folder and TEMP from a
+  120-character path with a space, went through the tools and two thirds of the recompile (stopped there).

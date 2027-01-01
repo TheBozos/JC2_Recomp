@@ -565,6 +565,7 @@ namespace jc2
         }
         const bool battle = scene >= 0x100000u && scene < 0x2000000u - 8 && startBattle(ram, scene);
         const uint32_t party = battle ? r32(ram, kEnemyGroup) : 0;
+        const uint32_t ra = ctx->r[31].uw[0];
         rt->functions.generated(kSceneStep)(ram, ctx, rt);
         // JC2_TRACE_SCENE=<from frame>: the scene's state (+6: 1 script running, 3 waiting for its loads), its script
         // step (+8) and call index (+0xA), and the step's result, each time one of them changes.
@@ -582,7 +583,8 @@ namespace jc2
         }
         if (battle)
         {
-            ctx->r[2].ud[0] = kModeBattle; // the scene leaves into a battle
+            if (ctx->pc == ra)
+                ctx->r[2].ud[0] = kModeBattle; // the scene leaves into a battle (not when the step stopped before its end)
             // The step's script runner copies the running script's context over 0x89B010..0x89B030 (0x1E5100): the
             // group written before it was 0 again by the exit (JC2_TRACE_BATTLE). Written again after it.
             w32(ram, kEnemyGroup, party);
