@@ -144,6 +144,10 @@ namespace
     }
 }
 
+#ifdef JC2_WITH_WINDOW
+static bool g_reports = true; // an error writes a report in the user folder and says so (not in a test run: below)
+#endif
+
 static int run(int argc, char **argv)
 {
     std::setvbuf(stdout, nullptr, _IONBF, 0); // nothing lost when a run ends abruptly
@@ -287,6 +291,23 @@ static int run(int argc, char **argv)
         }
     }
 #ifdef JC2_WITH_WINDOW
+    // JC2_AUDIO_STATS in a hidden run measures the queue on the real device, fed with silence (SDL's dummy device rounds
+    // its waits down to whole milliseconds: no clock to measure against).
+    const bool silentDevice = windowOptions.hidden && std::getenv("JC2_AUDIO_STATS");
+    if (silentDevice)
+        mute = false;
+    // A played run leaves a trace: what it prints goes into <user folder>/logs (the launcher's "Open game logs",
+    // RecompLauncher's Logs), and a crash writes <user folder>/crashes/crash-<time>.txt and says so. Until 0.2.0 neither
+    // was on, so a game that stopped just closed, with nothing to send. A test run (--hidden) has them only with a user
+    // folder of its own (PS2X_USER_DIR), so it never turns over the player's logs.
+    const bool played = window && !windowOptions.hidden;
+    g_reports = played || (window && std::getenv("PS2X_USER_DIR"));
+    if (g_reports)
+    {
+        bozo::app::startLogging();
+        bozo::app::installCrashHandler();
+        std::fprintf(stderr, "[jc2] Jade Cocoon 2 %s, BozoEngine %s\n", JC2_VERSION, JC2_ENGINE_VERSION);
+    }
     // A played run keeps its saves: the user folder's memory cards unless --card-dir names others.
     if (window && options.cardDir.empty())
         options.cardDir = bozo::app::userDirectory().string();
@@ -333,6 +354,10 @@ static int run(int argc, char **argv)
     if (windowOptions.hidden && !std::getenv("JC2_NO_LOCKSTEP"))
         options.realTime = false; // a test run keeps the EE's clock (below)
 #endif
+    // A frame that waits several fields (a load, a battle's start: up to 230 ms) keeps all its sound, held for the time
+    // the console took (onFrame's pacer.hold), and a PC below 60 frames a second still makes a second of sound a second.
+    options.holdLeaps = options.realTime;
+    options.hostTimeClock = options.realTime;
     options.gameTag = "SLUS-20309";
     jc2::setDiscImage(options.iso);
     bozo::host::FreeHost host(options);
@@ -377,6 +402,10 @@ static int run(int argc, char **argv)
     if (!host.setUp(d, jc2_external_table, jc2_external_count, &registry, error))
     {
         std::fprintf(stderr, "%s\n", error.c_str());
+#ifdef JC2_WITH_WINDOW
+        if (g_reports)
+            bozo::app::reportFatal(error);
+#endif
         return 2;
     }
     jc2::installDebug(d.runtime().memory.ram(), [](const std::string &message)
@@ -492,14 +521,23 @@ static int run(int argc, char **argv)
         if (recording.isOpen())
             recording.write(pcm, count);
 #ifdef JC2_WITH_WINDOW
+        static const std::vector<int16_t> silence(2 * 48000);
         if (window && !mute)
-            audio.push(pcm, count);
+            audio.push(silentDevice && count <= 48000 ? silence.data() : pcm, count);
 #endif
     };
+    // The log of a played run keeps its last lines for a crash report, not a line a second.
+#ifdef JC2_WITH_WINDOW
+    const bool logFrames = !played;
+#else
+    const bool logFrames = true;
+#endif
+    std::string fatal; // why the game stopped, when it was an error (told once the window is gone)
     host.onFrame = [&](uint64_t f, const R5900Context *ctx)
     {
         jc2::debugFrame(d.runtime().memory.ram(), f);
 #ifdef JC2_WITH_WINDOW
+        pacer.hold(host.leapHoldSeconds());
         pacer.frameEnd();
         // Widescreen switched (Options > Video or the F2 tab): the window takes the picture's shape.
         if (window && !windowOptions.hidden)
@@ -524,7 +562,7 @@ static int run(int argc, char **argv)
                 std::this_thread::yield();
         }
 #endif
-        if (f % 60 == 0)
+        if (logFrames && f % 60 == 0)
             std::printf("[jc2] frame=%llu pc=%x cycles=%llu\n", (unsigned long long)f, ctx->pc,
                         (unsigned long long)d.now());
     };
@@ -542,6 +580,7 @@ static int run(int argc, char **argv)
         catch (const std::exception &e)
         {
             std::fprintf(stderr, "[jc2] native failure: %s\n", e.what());
+            fatal = e.what();
             return 1;
         }
         if (!dumpRam.empty())
@@ -572,7 +611,10 @@ static int run(int argc, char **argv)
         for (const auto &[site, counts] : stats.ioSites)
             std::printf("[jc2:io] pc=%08x address=%08x reads=%llu writes=%llu %s\n", site.first, site.second,
                         (unsigned long long)counts[0], (unsigned long long)counts[1], host.functionAt(site.first).c_str());
-        return host.endReason().rfind("FAULT:", 0) == 0 ? 1 : 0;
+        if (host.endReason().rfind("FAULT:", 0) != 0)
+            return 0;
+        fatal = host.endReason();
+        return 1;
     };
 #ifdef JC2_WITH_WINDOW
     if (window)
@@ -590,6 +632,9 @@ static int run(int argc, char **argv)
         };
         const int result = bozo::app::runWindow(windowOptions, game, &devices);
         recording.close();
+        if (!fatal.empty() && g_reports)
+            bozo::app::reportFatal(fatal);
+        bozo::app::flushLog();
         return result;
     }
 #endif
@@ -614,6 +659,10 @@ int main(int argc, char **argv)
     catch (const std::exception &e)
     {
         std::fprintf(stderr, "[jc2] setup failure: %s\n", e.what());
+#ifdef JC2_WITH_WINDOW
+        if (g_reports)
+            bozo::app::reportFatal(e.what());
+#endif
         return 1;
     }
 }

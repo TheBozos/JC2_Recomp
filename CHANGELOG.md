@@ -4,7 +4,21 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- The game keeps a log and, when it crashes or stops on an error, writes a report and says so in a message: folders
+  `logs` and `crashes` of the user folder (the launcher's "Open game logs", RecompLauncher's Logs). Until now it closed
+  without a word and left nothing to send.
+
 ### Fixed
+- Random crashes back to the launcher (issue 3). Any number on the screen (HP, damage, levels, money) could, by bad luck
+  in the timing, leave the game's code in a state it could not go on from. The swirl before a battle had the same
+  mistake.
+- Widescreen: panels no longer jump sideways. The speaker's portrait moved in and out at every line of a dialogue, the
+  battle's panels jumped to the middle as the battle began, and the field menu's top panels did as it opened. The
+  portrait and its speech bubble, and the battle's two panels, now stay at the picture's sides, and a menu's panels
+  glide to their places.
+- Loading a save state while a movie plays no longer closes the game.
+- Sound: a longer and steadier queue, so a loading pause no longer cuts it (BozoEngine 0.7.128).
 - Continue showed every slot as "Unregistered" when the save folder had been copied, restored or moved to another PC.
   The saves themselves were intact, and such a folder now loads as it is.
 

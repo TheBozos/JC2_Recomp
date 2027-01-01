@@ -30,8 +30,8 @@ Not an emulator: the game's own MIPS R5900 code, rebuilt as a native program on 
 3. Select your disc image of the North American release (`SLUS-20309`: a .iso, or a .bin with its .cue), **Prepare
    the game** (once: the game is built on your PC from your disc with the bundled tools, offline), then **Play**.
 
-Nothing of the game is in the download. Saves (the memory cards) and settings stay in `%APPDATA%\JC2_Recomp`. The
-launcher offers updates. The video settings (widescreen, resolution, anti-aliasing, full screen) are in the game's
+Nothing of the game is in the download. Saves (the memory cards) and settings stay in `%APPDATA%\JC2_Recomp`, with
+the game's `logs` and, if it crashed, a report in `crashes`: attach both to a bug report. The launcher offers updates. The video settings (widescreen, resolution, anti-aliasing, full screen) are in the game's
 Options > **Video**, or the settings window (F2).
 
 **Linux.** Download `JC2_Recomp-<version>-linux.tar.gz` and check it (`sha256sum`). It holds the same launcher
@@ -200,7 +200,7 @@ look under its four entries, with **Cheats** and **Quit Game**), or F2 > Video. 
 folder: window size and mode, render scale (the 3D's resolution against the window's), anti-aliasing, texture filtering
 and upscaling, frame rate, and **Widescreen**. Widescreen shows
 a 16:9 picture: the game's view is wider (the cameras cull against the wider frustum, so nothing pops in at the sides),
-the HUD's edge pieces move to the new edges, and menus, dialogue and movies stay centred. In a window, the window takes the picture's shape: a 4:3 window
+the HUD's edge pieces, the speakers' portraits and the battle's panels move to the new edges, and menus and movies stay centred. In a window, the window takes the picture's shape: a 4:3 window
 becomes 16:9 at the same height (960x720 to 1280x720) and goes back when widescreen is off; other sizes stay as set. `PS2X_WIDESCREEN=1` turns it
 on from the environment (also for `--hidden` runs, which ignore `video.ini`).
 

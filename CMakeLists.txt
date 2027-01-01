@@ -134,6 +134,13 @@ add_custom_command(OUTPUT ${jc2_mesh_pack}
 add_custom_target(jc2_meshes_pack ALL DEPENDS ${jc2_mesh_pack})
 
 set(jc2_runtime runtime/jc2_main.cpp runtime/jc2_port.cpp runtime/jc2_audio.cpp runtime/jc2_draw.cpp runtime/jc2_2d.cpp runtime/jc2_meshes.cpp runtime/jc2_debug.cpp runtime/jc2_ipu.cpp runtime/jc2_menu.cpp)
+# The versions the log's first line names (a player's report).
+file(STRINGS "${CMAKE_SOURCE_DIR}/VERSION" jc2_version LIMIT_COUNT 1)
+file(READ "${CMAKE_SOURCE_DIR}/cmake/bozo_engine.json" jc2_engine_pin)
+string(JSON jc2_engine_version GET "${jc2_engine_pin}" version)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/VERSION")
+set_source_files_properties(runtime/jc2_main.cpp PROPERTIES COMPILE_DEFINITIONS
+  "JC2_VERSION=\"${jc2_version}\";JC2_ENGINE_VERSION=\"${jc2_engine_version}\"")
 add_executable(jc2-headless ${jc2_runtime} $<TARGET_OBJECTS:jc2_audio_code>)
 target_include_directories(jc2-headless PRIVATE ${jc2_audio_gen})
 target_link_libraries(jc2-headless PRIVATE jc2_game jc2_overlays bozo_host)

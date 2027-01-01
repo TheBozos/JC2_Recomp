@@ -11,6 +11,7 @@
 // sound stays the game's own: its PCM callback, its audio decoder and the compiled M2SOUND/LIBSD driver.
 #include "bozo/libs/libraries.h"
 #include "bozo/port.h"
+#include "jc2_call.h"
 #include "bozo/render/renderer.h"
 #include <cstdint>
 #include <cstdio>
@@ -81,9 +82,12 @@ namespace jc2
         void cameraUpdate(uint8_t *ram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t camera = ctx->r[4].uw[0];
-            rt->functions.generated(kCameraUpdate)(ram, ctx, rt);
             if (!g_wide || camera < 0x100000u || camera >= 0x2000000u - 0x2C0u)
+            {
+                rt->functions.generated(kCameraUpdate)(ram, ctx, rt);
                 return;
+            }
+            callWhole(kCameraUpdate, ram, ctx, rt); // whole: the matrices changed below are its results
             // Column-major 4 x 4: the x row is the first float of each column.
             for (const uint32_t matrix : {0x1F0u, 0x270u})
                 for (uint32_t column = 0; column < 4; ++column)
@@ -159,7 +163,7 @@ namespace jc2
                             moviePicture = std::move(picture);
                     const uint32_t ra = ctx->r[31].uw[0];
                     ctx->r[4].ud[0] = queue;
-                    rt->functions.generated(kQueuePop)(ram, ctx, rt);
+                    callWhole(kQueuePop, ram, ctx, rt);
                     ctx->r[31].ud[0] = ra;
                 }
             }
@@ -360,8 +364,7 @@ namespace jc2
             if (!off && active && known && counter <= waitTo)
                 if (const auto draw = rt->functions.generated(kSwirlDraw))
                 {
-                    draw(ram, ctx, rt);
-                    ctx->pc = ctx->r[31].uw[0];
+                    draw(ram, ctx, rt); // a tail call: it may stop before its end, and goes on in the game's code
                     return;
                 }
             rt->functions.generated(kBattleSwirlStop)(ram, ctx, rt);

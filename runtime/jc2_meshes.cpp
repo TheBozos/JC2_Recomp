@@ -18,6 +18,7 @@
 //   world space). Screen: P V W gives the GS's field coordinates (640 x 224 around 2048); the frame is 448 high.
 #include "bozo/libs/libraries.h"
 #include "bozo/port.h"
+#include "jc2_call.h"
 #include "bozo/render/mesh_draw.h"
 #include "bozo/render/mesh_pack.h"
 #include "bozo/render/renderer.h"
@@ -2620,7 +2621,7 @@ namespace jc2
                     for (int k = 0; k < 3; ++k)
                         gsWords[k] = r32(ram, gs + 4u * k);
             }
-            rt->functions.generated(kProgramD)(ram, ctx, rt);
+            callWhole(kProgramD, ram, ctx, rt); // whole: what it wrote is read below
             const uint32_t camera = r32(ram, 0x006CC5F4u + 4u * cameraIndex);
             if (meshesOff || !valid || !camera || !count || buffer < 0x100000u)
                 return;
@@ -3561,7 +3562,7 @@ namespace jc2
         void heatHaze(uint8_t *ram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t start = listEnd(ram, 1);
-            rt->functions.generated(kHeatHaze)(ram, ctx, rt);
+            callWhole(kHeatHaze, ram, ctx, rt); // whole: what it wrote is read below
             const uint32_t end = listEnd(ram, 1);
             if (meshesOff || hazeOff || end <= start || end - start > 0x100000u)
                 return;
