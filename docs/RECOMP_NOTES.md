@@ -2322,4 +2322,7 @@ pictures as 0.7.22 in a field run from a card and a battle (--battle 19 from s25
   On Windows also the 0.2.0 crash input (frame 47510) in 16:9 and 4:3 to the end, and a state loaded in the movie.
 - Two full builds at once ran this PC out of memory (`cc1plus: out of memory`): one at a time.
 - Known, the same in 0.2.0: in 4:3 in a wider window, battle panels sliding off the side show in the black bars
-  (s45900_wind_battle with the crash input, 1280 x 720, frames 46650 and 47810 on). The 2D is not clipped to 4:3.
+  (s45900_wind_battle with the crash input, 1280 x 720, frames 46650 and 47810 on). Fixed after 0.2.1: the engine draws
+  the overlay over the whole window, so `flush2D` cuts the quads that leave the picture (`clipToPicture`; 640 x 448, and
+  106.67 more at each side in 16:9). Checked against 0.2.1 at 1280 x 720 in 4:3 and 16:9, and in 16:9 at 1680 x 720 and
+  960 x 960: bars empty, inside at most 1 level of 255 apart (rounding where a quad is cut).

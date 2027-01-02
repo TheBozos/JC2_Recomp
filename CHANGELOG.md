@@ -4,6 +4,10 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+- Battle panels sliding off the side of the picture no longer show in the black bars beside it (a 4:3 picture in full
+  screen on a wide screen, or 16:9 on a wider one).
+
 ## [0.2.1] - 2027-01-02
 
 ### Added
