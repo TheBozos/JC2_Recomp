@@ -251,6 +251,15 @@ class ReleaseTests(unittest.TestCase):
                 archive.writestr('JC2_Recomp_Bozo/source/hidden.dat', b'\x7fELF' + b'\0' * 100)
             self.assertTrue(any('an ELF file' in error for error in make_release.verify_zip(path)))
 
+    def test_only_the_engines_compiled_objects_may_be_elf_files(self):
+        linux = b'\x7fELF\x02\x01\x01' + b'\0' * 9 + b'\x01\x00\x3e\x00'  # 64-bit, relocatable, x86-64
+        mips = b'\x7fELF\x01\x01\x01' + b'\0' * 9 + b'\x02\x00\x08\x00'  # a game's program
+        at = 'source/BozoEngine/compiled/linux-x64/bozo_app/app.cpp.o'
+        self.assertTrue(make_release.compiled_engine_object(at, linux))
+        self.assertTrue(make_release.compiled_engine_object(at[len('source/'):], linux))
+        self.assertFalse(make_release.compiled_engine_object(at, mips))
+        self.assertFalse(make_release.compiled_engine_object('source/runtime/app.cpp.o', linux))
+
     def test_launcher_default_size_is_the_games(self):
         # The launcher's "Game default" names and writes the window size the game opens with when video.ini has none.
         runtime = (ROOT / 'runtime' / 'jc2_main.cpp').read_text(encoding='utf-8')

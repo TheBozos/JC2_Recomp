@@ -252,8 +252,8 @@ def audit_tree(folder, allow_pe=False, rel_prefix=''):
             if game_name(rel_prefix + rel):
                 problems.append('%s: a disc file name or a generated / game folder' % rel)
             with open(p, 'rb') as f:
-                head = f.read(4)
-                if head == b'\x7fELF':
+                head = f.read(20)
+                if head[:4] == b'\x7fELF' and not compiled_engine_object(rel, head):
                     problems.append('%s: an ELF file' % rel)
                 if not allow_pe and head[:2] == b'MZ':
                     problems.append('%s: an executable' % rel)
@@ -262,6 +262,14 @@ def audit_tree(folder, allow_pe=False, rel_prefix=''):
                     if f.read(5) == b'CD001':
                         problems.append('%s: an ISO9660 volume' % rel)
     return problems
+
+
+def compiled_engine_object(rel, head):
+    """Whether an ELF file is one of the Linux objects BozoEngine's release carries (its docs/compiled-libraries.md):
+    in its compiled/linux-x64/, and a 64-bit little-endian x86-64 relocatable object. The game's ELF is a 32-bit MIPS
+    program and its IRX modules are 32-bit MIPS."""
+    return re.search(r'(^|/)BozoEngine/compiled/linux-x64/[^/]+/[^/]+\.o$', rel) is not None and \
+        head[4:6] == b'\x02\x01' and head[16:20] == b'\x01\x00\x3e\x00'
 
 
 def allowed_extension(rel):
@@ -1288,7 +1296,7 @@ def verify_zip(path, top=TOP):
                 problems.append('%s: named like a file of the game' % n)
             with zf.open(info) as f:
                 head = f.read(0x8006)
-            if head[:4] == b'\x7fELF':
+            if head[:4] == b'\x7fELF' and not compiled_engine_object(rel, head):
                 problems.append('%s: an ELF file' % n)
             if len(head) >= 0x8006 and head[0x8001:0x8006] == b'CD001':
                 problems.append('%s: an ISO9660 volume' % n)
@@ -1348,7 +1356,7 @@ def verify_tar(path, top=TOP):
             if game_name(rel) or (rel.lower().endswith(GAME_EXTENSIONS) and not allowed_extension(rel)):
                 problems.append('%s: named like a file of the game' % n)
             head = tf.extractfile(m).read(0x8006)
-            if head[:4] == b'\x7fELF' and rel != LINUX_LAUNCHER:
+            if head[:4] == b'\x7fELF' and rel != LINUX_LAUNCHER and not compiled_engine_object(rel, head):
                 problems.append('%s: an ELF file' % n)
             if len(head) >= 0x8006 and head[0x8001:0x8006] == b'CD001':
                 problems.append('%s: an ISO9660 volume' % n)

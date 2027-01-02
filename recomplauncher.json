@@ -46,7 +46,7 @@
     ],
     "label": "Building the game from your disc",
     "done": [
-      "{install}/game/built_0.2.0.ini"
+      "{install}/game/built_0.2.1.ini"
     ],
     "keeps_copy": true
   },

@@ -2312,3 +2312,14 @@ pictures as 0.7.22 in a field run from a card and a battle (--battle 19 from s25
 - The title's background going black before the menu slides away at New Game is the PS2's own (PCSX2 does the same).
 - RecompLauncher's setup failing was not reproduced: the 0.2.0 step, run with its working folder and TEMP from a
   120-character path with a space, went through the tools and two thirds of the recompile (stopped there).
+
+## Release 0.2.1's checks (2027-01-02)
+
+- BozoEngine 0.7.128's release carries Linux objects (`compiled/linux-x64/*/*.o`); `make_release.py` took them for game
+  data. `compiled_engine_object` lets through only x86-64 relocatable objects at that path.
+- Windows, prepared from the zip and the disc in a folder with an accent and a space; Linux, by the AppImage on a clean
+  Arch Linux (software OpenGL). On both: forest and battle, New Game to the Throne Room's dialogue, the same pictures.
+  On Windows also the 0.2.0 crash input (frame 47510) in 16:9 and 4:3 to the end, and a state loaded in the movie.
+- Two full builds at once ran this PC out of memory (`cc1plus: out of memory`): one at a time.
+- Known, the same in 0.2.0: in 4:3 in a wider window, battle panels sliding off the side show in the black bars
+  (s45900_wind_battle with the crash input, 1280 x 720, frames 46650 and 47810 on). The 2D is not clipped to 4:3.

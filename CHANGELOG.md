@@ -4,6 +4,8 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.1] - 2027-01-02
+
 ### Added
 - The game keeps a log and, when it crashes or stops on an error, writes a report and says so in a message: folders
   `logs` and `crashes` of the user folder (the launcher's "Open game logs", RecompLauncher's Logs). Until now it closed
