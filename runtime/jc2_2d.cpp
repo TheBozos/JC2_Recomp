@@ -1141,6 +1141,49 @@ namespace jc2
         }
     }
 
+    // A quad's triangles cut at the picture's sides (the scissor the GS would have): the renderer draws the 2D over the
+    // whole window, so a panel sliding off the picture showed in the black bars beside it. The cut triangles go to `out`.
+    void clipToPicture(const Quad &q, float side, std::vector<bozo::render::Vertex> &out)
+    {
+        using bozo::render::Vertex;
+        const float lowX = kOriginX - side, highX = kOriginX + 640.0f + side, lowY = kOriginY, highY = kOriginY + 448.0f;
+        std::vector<Vertex> poly, next;
+        // Keeps the part of the polygon on the side of `edge` where sign * (coordinate - edge) >= 0.
+        auto cut = [&](float Vertex::*axis, float edge, float sign) {
+            next.clear();
+            for (size_t i = 0; i < poly.size(); ++i)
+            {
+                const Vertex &a = poly[i], &b = poly[(i + 1) % poly.size()];
+                const float da = sign * (a.*axis - edge), db = sign * (b.*axis - edge);
+                if (da >= 0.0f)
+                    next.push_back(a);
+                if ((da >= 0.0f) != (db >= 0.0f))
+                {
+                    const float t = da / (da - db);
+                    Vertex m = a;
+                    m.x += (b.x - a.x) * t, m.y += (b.y - a.y) * t, m.u += (b.u - a.u) * t, m.v += (b.v - a.v) * t;
+                    m.*axis = edge;
+                    m.rgba = 0;
+                    for (int k = 0; k < 32; k += 8)
+                    {
+                        const float ca = float((a.rgba >> k) & 0xFFu), cb = float((b.rgba >> k) & 0xFFu);
+                        m.rgba |= uint32_t(std::lround(ca + (cb - ca) * t)) << k;
+                    }
+                    next.push_back(m);
+                }
+            }
+            poly.swap(next);
+        };
+        for (size_t t = 0; t < 6; t += 3)
+        {
+            poly.assign({q.v[t], q.v[t + 1], q.v[t + 2]});
+            cut(&Vertex::x, lowX, 1.0f), cut(&Vertex::x, highX, -1.0f);
+            cut(&Vertex::y, lowY, 1.0f), cut(&Vertex::y, highY, -1.0f);
+            for (size_t i = 1; i + 1 < poly.size(); ++i)
+                out.insert(out.end(), {poly[0], poly[i], poly[i + 1]});
+        }
+    }
+
     // The frame's pictures to the renderer: far layers first (a larger layer is farther). Within a layer the game
     // puts each drawing call's packet at the head of the layer's list, so the GS draws the last call first, each call's
     // own primitives in order (a PCSX2 dump of the shop's Buy list: the "Items Bag:" label, submitted after the
@@ -1159,11 +1202,24 @@ namespace jc2
         material.clampU = material.clampV = true;
         if (widescreen())
             widen2D();
+        const float side = widescreen() ? 320.0f * 4.0f / 3.0f - 320.0f : 0.0f; // as widen2D's kSide
+        std::vector<bozo::render::Vertex> clipped;
         for (const Quad &q : quads)
         {
             material.textured = q.texture != nullptr;
             material.tex0 = q.texture ? q.texture->key : 0;
-            bozo::render::Renderer::instance().drawOverlay(material, q.v, 6, q.texture);
+            const bool inside = std::all_of(std::begin(q.v), std::end(q.v), [&](const bozo::render::Vertex &p) {
+                return p.x >= kOriginX - side && p.x <= kOriginX + 640.0f + side && p.y >= kOriginY && p.y <= kOriginY + 448.0f;
+            });
+            if (inside)
+            {
+                bozo::render::Renderer::instance().drawOverlay(material, q.v, 6, q.texture);
+                continue;
+            }
+            clipped.clear();
+            clipToPicture(q, side, clipped);
+            if (!clipped.empty())
+                bozo::render::Renderer::instance().drawOverlay(material, clipped.data(), uint32_t(clipped.size()), q.texture);
         }
         quads.clear();
         serial = 0, g_objects = 0, g_packetObject = 0;
